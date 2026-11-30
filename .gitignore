@@ -1,4 +1,5 @@
 build/
+Content/FeatureTest/feature-test.tscene
 out/
 cmake-build-*/
 .cache/
