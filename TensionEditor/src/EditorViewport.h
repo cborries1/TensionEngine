@@ -79,6 +79,8 @@ namespace Tension::Editor
 		}
 
 		float GizmoLength(const Scene& scene) const;
+		Bounds WorldBounds(const Scene& scene, MeshLibrary& meshes, Entity entity) const;
+		void FrameSelection(const Scene& scene, MeshLibrary& meshes);
 		GizmoRay PointerRay(float x, float y) const;
 
 		std::optional<GizmoHit> PickTranslate(const Scene& scene, const GizmoRay& ray) const;

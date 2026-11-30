@@ -539,13 +539,9 @@ namespace Tension::Editor
 		const Scene& scene = session.GetScene();
 		for (const Entity entity : scene.GetEntities())
 		{
-			ImGui::PushID(static_cast<int>(entity.Index));
-			const bool selected = entity == session.GetSelection();
-			const std::string label =
-				scene.IsPrefab(entity) ? "Prefab: " + scene.GetPrefabName(entity) : scene.GetTag(entity);
-			if (ImGui::Selectable(label.c_str(), selected))
-				session.Select(entity);
-			ImGui::PopID();
+			if (scene.GetParent(entity).IsValid())
+				continue;
+			DrawHierarchyNode(session, entity);
 		}
 
 		if (!session.IsPlaying() && scene.IsAlive(session.GetSelection()) && !scene.IsPrefab(session.GetSelection()))
@@ -556,6 +552,52 @@ namespace Tension::Editor
 		}
 
 		ImGui::End();
+	}
+
+	void EditorInterface::DrawHierarchyNode(EditorSession& session, Entity entity)
+	{
+		Scene& scene = session.GetScene();
+		if (!scene.IsAlive(entity))
+			return;
+
+		ImGui::PushID(static_cast<int>(entity.Index));
+		const std::vector<Entity> children = scene.GetChildren(entity);
+		const std::string label =
+			scene.IsPrefab(entity) ? "Prefab: " + scene.GetPrefabName(entity) : scene.GetTag(entity);
+		ImGuiTreeNodeFlags flags =
+			ImGuiTreeNodeFlags_OpenOnArrow | ImGuiTreeNodeFlags_SpanAvailWidth | ImGuiTreeNodeFlags_DefaultOpen;
+		if (children.empty())
+			flags |= ImGuiTreeNodeFlags_Leaf | ImGuiTreeNodeFlags_NoTreePushOnOpen;
+		if (entity == session.GetSelection())
+			flags |= ImGuiTreeNodeFlags_Selected;
+
+		const bool open = ImGui::TreeNodeEx(label.c_str(), flags);
+		if (ImGui::IsItemClicked() && !ImGui::IsItemToggledOpen())
+			session.Select(entity);
+		if (!session.IsPlaying() && ImGui::BeginDragDropSource())
+		{
+			ImGui::SetDragDropPayload("TENSION_ENTITY", &entity, sizeof(Entity));
+			ImGui::TextUnformatted(label.c_str());
+			ImGui::EndDragDropSource();
+		}
+		if (!session.IsPlaying() && ImGui::BeginDragDropTarget())
+		{
+			if (const ImGuiPayload* payload = ImGui::AcceptDragDropPayload("TENSION_ENTITY"))
+			{
+				Entity dropped{};
+				if (payload->DataSize == sizeof(Entity))
+					std::memcpy(&dropped, payload->Data, sizeof(Entity));
+				session.SetParent(dropped, entity);
+			}
+			ImGui::EndDragDropTarget();
+		}
+		if (open && !children.empty())
+		{
+			for (const Entity child : children)
+				DrawHierarchyNode(session, child);
+			ImGui::TreePop();
+		}
+		ImGui::PopID();
 	}
 
 	void EditorInterface::DrawViewport(EditorSession& session)
@@ -616,17 +658,21 @@ namespace Tension::Editor
 		const bool vulkan = m_VulkanImage != nullptr && m_VulkanImage->Rgba != nullptr &&
 							m_VulkanImage->Width == m_PictureTexture.Width &&
 							m_VulkanImage->Height == m_PictureTexture.Height;
+		const Bounds selection = session.SelectionBounds();
 		if (vulkan)
 		{
 			std::memcpy(m_Picture.data(), m_VulkanImage->Rgba, m_Picture.size());
 			ViewportPicture::DrawOverlay(session.GetViewport(), session.GetScene(), m_Picture.data(),
-										 m_PictureTexture.Width, m_PictureTexture.Height, world.Instances.empty());
+										 m_PictureTexture.Width, m_PictureTexture.Height, world.Instances.empty(),
+										 &selection);
 		}
 		else
 		{
 			ViewportPicture::Draw(session.GetViewport(), session.GetScene(), world, m_Picture.data(),
-								  m_PictureTexture.Width, m_PictureTexture.Height);
+								  m_PictureTexture.Width, m_PictureTexture.Height, &selection);
 		}
+		if (session.IsPlaying())
+			ImGui::TextUnformatted("Playing. Scripts and physics are running. Stop restores the edited scene.");
 		ImGui::Image(ToTextureId(&m_PictureTexture),
 					 ImVec2(static_cast<float>(pictureWidth), static_cast<float>(pictureHeight)));
 		if (!worldError.empty())
@@ -657,6 +703,26 @@ namespace Tension::Editor
 		ImGui::Separator();
 		if (EditedText("Name", m_Tag, false))
 			session.SetTag(m_Tag);
+
+		const Entity parent = scene.GetParent(entity);
+		const std::string parentLabel = parent.IsValid() ? scene.GetTag(parent) : "None";
+		if (ImGui::BeginCombo("Parent", parentLabel.c_str()))
+		{
+			if (ImGui::Selectable("None", !parent.IsValid()))
+				session.SetParent(entity, {});
+			for (const Entity candidate : scene.GetEntities())
+			{
+				if (candidate == entity)
+					continue;
+				const std::string candidateLabel =
+					scene.IsPrefab(candidate) ? scene.GetPrefabName(candidate) : scene.GetTag(candidate);
+				if (ImGui::Selectable(candidateLabel.c_str(), candidate == parent))
+					session.SetParent(entity, candidate);
+			}
+			ImGui::EndCombo();
+		}
+		if (!session.GetLastError().empty())
+			ImGui::TextColored(ImVec4(1.0f, 0.45f, 0.35f, 1.0f), "%s", session.GetLastError().c_str());
 
 		DragVector("Translation", scene.GetTranslation(entity),
 				   [&session](Vector3 value) { session.SetTranslation(value); });
@@ -1022,6 +1088,8 @@ namespace Tension::Editor
 			session.DuplicateSelection();
 		if (ImGui::IsKeyPressed(ImGuiKey_Delete))
 			session.DestroySelection();
+		if (ImGui::IsKeyPressed(ImGuiKey_F))
+			session.FrameSelection();
 		if (ImGui::IsKeyPressed(ImGuiKey_W))
 			session.GetViewport().SetTool(ViewportTool::Translate);
 		if (ImGui::IsKeyPressed(ImGuiKey_E))

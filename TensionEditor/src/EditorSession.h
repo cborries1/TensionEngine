@@ -3,6 +3,7 @@
 #include "EditorViewport.h"
 
 #include "Tension/Core/Timestep.h"
+#include "Tension/Renderer/Bounds.h"
 #include "Tension/Scene/Components.h"
 
 #include <cstdint>
@@ -73,6 +74,9 @@ namespace Tension::Editor
 		bool SetTag(std::string tag);
 		bool SetTransform(Vector3 translation, Vector3 eulerRadians, Vector3 scale);
 		bool SetTranslation(Vector3 translation);
+		bool SetParent(Entity child, Entity parent);
+		bool FrameSelection();
+		Bounds SelectionBounds();
 		bool SetRotationEuler(Vector3 eulerRadians);
 		bool SetScale(Vector3 scale);
 

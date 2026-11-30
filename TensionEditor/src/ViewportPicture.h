@@ -2,6 +2,7 @@
 
 #include "EditorViewport.h"
 
+#include "Tension/Renderer/Bounds.h"
 #include "Tension/Renderer/RenderWorld.h"
 #include "Tension/Scene/Scene.h"
 
@@ -20,11 +21,13 @@ namespace Tension::Editor
 		static constexpr std::uint8_t ClearB = 40;
 
 		static void Draw(const EditorViewport& viewport, const Scene& scene, const RenderWorld& world,
-						 std::uint8_t* rgba, std::uint32_t width, std::uint32_t height);
+						 std::uint8_t* rgba, std::uint32_t width, std::uint32_t height,
+						 const Bounds* selection = nullptr);
 
-		// Draws the grid, when requested, and the active gizmo on top of an existing image.
+		// Draws the grid, when requested, the selection bounds, and the active gizmo on top of an existing image.
 		static void DrawOverlay(const EditorViewport& viewport, const Scene& scene, std::uint8_t* rgba,
-								std::uint32_t width, std::uint32_t height, bool grid);
+								std::uint32_t width, std::uint32_t height, bool grid,
+								const Bounds* selection = nullptr);
 	};
 
 } // namespace Tension::Editor

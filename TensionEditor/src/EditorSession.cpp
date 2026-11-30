@@ -581,8 +581,36 @@ namespace Tension::Editor
 		if (!Finite(translation))
 			return Fail("Translation is not finite");
 		const std::optional<EditorSnapshot> before = TakeUndoSnapshot();
-		m_Scene.SetTranslation(m_Viewport.GetSelection(), translation);
+		m_Scene.MoveWithChildren(m_Viewport.GetSelection(), translation);
 		return CommitEdit(before);
+	}
+
+	bool EditorSession::SetParent(Entity child, Entity parent)
+	{
+		if (!RequireEdit())
+			return false;
+		if (!m_Scene.IsAlive(child))
+			return Fail("Entity is not alive");
+		if (parent.IsValid() && !m_Scene.IsAlive(parent))
+			return Fail("Parent is not alive");
+
+		const std::optional<EditorSnapshot> before = TakeUndoSnapshot();
+		if (!m_Scene.SetParent(child, parent))
+			return Fail("Parent would create a cycle");
+		return CommitEdit(before);
+	}
+
+	bool EditorSession::FrameSelection()
+	{
+		if (!m_Scene.IsAlive(GetSelection()))
+			return Fail("No entity is selected");
+		m_Viewport.FrameSelection(m_Scene, m_Meshes);
+		return Succeed();
+	}
+
+	Bounds EditorSession::SelectionBounds()
+	{
+		return m_Viewport.WorldBounds(m_Scene, m_Meshes, GetSelection());
 	}
 
 	bool EditorSession::SetRotationEuler(Vector3 eulerRadians)

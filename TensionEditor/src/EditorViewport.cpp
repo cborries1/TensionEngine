@@ -134,6 +134,54 @@ namespace Tension::Editor
 		m_Selection = {};
 	}
 
+	Bounds EditorViewport::WorldBounds(const Scene& scene, MeshLibrary& meshes, Entity entity) const
+	{
+		if (!scene.IsAlive(entity))
+			return {};
+
+		const TransformComponent* transform = scene.TryGetComponent<TransformComponent>(entity);
+		if (transform == nullptr)
+			return {};
+
+		const MaterialComponent* material = scene.TryGetComponent<MaterialComponent>(entity);
+		const PrimitiveComponent* primitive = scene.TryGetComponent<PrimitiveComponent>(entity);
+		const MeshComponent* meshComponent = scene.TryGetComponent<MeshComponent>(entity);
+		if (primitive != nullptr && (meshComponent == nullptr || meshComponent->AssetPath.empty()))
+		{
+			const Mesh* geometry = meshes.Shape(*primitive, material);
+			if (geometry != nullptr)
+				return geometry->ComputeBounds(transform->GetMatrix());
+		}
+
+		if (meshComponent != nullptr && !meshComponent->AssetPath.empty())
+		{
+			const std::filesystem::path resolved = Resolve(meshComponent->AssetPath);
+			if (!resolved.empty())
+			{
+				std::string importError;
+				const Mesh* geometry = material != nullptr ? meshes.LoadWithMaterial(resolved, *material, importError)
+														   : meshes.Load(resolved, importError);
+				if (geometry != nullptr)
+					return geometry->ComputeBounds(transform->GetMatrix());
+			}
+		}
+
+		return PlaceholderBounds(*transform);
+	}
+
+	void EditorViewport::FrameSelection(const Scene& scene, MeshLibrary& meshes)
+	{
+		if (!scene.IsAlive(m_Selection))
+			return;
+
+		const Bounds bounds = WorldBounds(scene, meshes, m_Selection);
+		const Vector3 center = bounds.Valid ? (bounds.Min + bounds.Max) * 0.5f : scene.GetTranslation(m_Selection);
+		const float radius = bounds.Valid ? glm::length(bounds.Max - bounds.Min) * 0.5f : 0.5f;
+		m_Pivot = center;
+		m_Distance = std::clamp(std::max(radius * 3.5f, 1.0f), 0.2f, 500.0f);
+		UpdateCamera();
+	}
+
 	float EditorViewport::GizmoLength(const Scene& scene) const
 	{
 		const Vector3 position = scene.IsAlive(m_Selection) ? scene.GetTranslation(m_Selection) : m_Pivot;
@@ -247,7 +295,7 @@ namespace Tension::Editor
 		}
 
 		const Vector3 position = scene.GetTranslation(m_Selection);
-		scene.SetTranslation(m_Selection, MeshGizmo::Translate(position, hit->Axis, start, current));
+		scene.MoveWithChildren(m_Selection, MeshGizmo::Translate(position, hit->Axis, start, current));
 		return true;
 	}
 
@@ -299,7 +347,7 @@ namespace Tension::Editor
 		}
 
 		const Vector3 moved = MeshGizmo::Translate(m_GrabTranslation, m_GrabAxis, m_GrabRay, ray);
-		scene.SetTranslation(m_Selection, moved);
+		scene.MoveWithChildren(m_Selection, moved);
 		return !NearlyEqual(moved, m_GrabTranslation);
 	}
 

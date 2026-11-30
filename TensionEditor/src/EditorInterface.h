@@ -60,6 +60,7 @@ namespace Tension::Editor
 
 		void DrawDock(EditorSession& session);
 		void DrawHierarchy(EditorSession& session);
+		void DrawHierarchyNode(EditorSession& session, Entity entity);
 		void DrawViewport(EditorSession& session);
 		void DrawInspector(EditorSession& session);
 		void DrawAssetBrowser(EditorSession& session);
