@@ -319,6 +319,8 @@ namespace Tension::Editor
 				return AssetKind::Mesh;
 			if (extension == ".lua")
 				return AssetKind::Script;
+			if (extension == ".hdr" || extension == ".HDR")
+				return AssetKind::Environment;
 			return AssetKind::File;
 		}
 
@@ -451,6 +453,8 @@ namespace Tension::Editor
 		m_FileName = session.GetScenePath().empty() ? "scene.tscene" : session.GetScenePath().filename().string();
 		if (prompt == FilePrompt::ExportGame)
 			m_RuntimePath = GuessRuntime().string();
+		if (prompt == FilePrompt::ImportEnvironment)
+			m_FileName = "environment.hdr";
 	}
 
 	void EditorInterface::RequestNew(EditorSession& session)
@@ -822,6 +826,13 @@ namespace Tension::Editor
 		ImGui::BeginDisabled(session.IsPlaying());
 		Vector3 gravity = scene.GetGravity();
 		DragVector("Gravity", gravity, [&session](Vector3 value) { session.SetGravity(value); });
+		const SceneLighting& lighting = scene.GetLighting();
+		ImGui::Text("Environment: %s", lighting.Environment.empty() ? "Neutral" : lighting.Environment.c_str());
+		if (!lighting.Environment.empty() && ImGui::Button("Clear Environment"))
+			session.SetEnvironment("");
+		float exposure = lighting.Exposure;
+		if (ImGui::DragFloat("Exposure", &exposure, 0.01f, 0.0f, 16.0f))
+			session.SetExposure(exposure);
 
 		const Entity entity = session.GetSelection();
 		if (!scene.IsAlive(entity))
@@ -1187,6 +1198,8 @@ namespace Tension::Editor
 			title = "Export Runtime";
 		else if (m_Prompt == FilePrompt::ImportMesh)
 			title = "Import glTF";
+		else if (m_Prompt == FilePrompt::ImportEnvironment)
+			title = "Import HDR";
 
 		ImGui::SetNextWindowPos(ImVec2(view->Pos.x + view->Size.x * 0.5f, view->Pos.y + view->Size.y * 0.5f),
 								ImGuiCond_Always, ImVec2(0.5f, 0.5f));
@@ -1271,6 +1284,19 @@ namespace Tension::Editor
 			if (stored.empty())
 				m_PromptError = session.GetLastError();
 			else if (!session.PlaceMesh(stored))
+				m_PromptError = session.GetLastError();
+			else
+			{
+				m_Prompt = FilePrompt::None;
+				RefreshAssets(session.GetAssetRoot());
+				m_AssetMessage.clear();
+			}
+		}
+		if (m_Prompt == FilePrompt::ImportEnvironment && ImGui::Button("Import"))
+		{
+			const std::filesystem::path path = m_BrowserDirectory / m_FileName;
+			const std::string stored = session.ImportEnvironment(path);
+			if (stored.empty())
 				m_PromptError = session.GetLastError();
 			else
 			{
@@ -1387,6 +1413,19 @@ namespace Tension::Editor
 			return;
 		}
 
+		if (kind == AssetKind::Environment)
+		{
+			std::error_code error;
+			std::filesystem::path relative = std::filesystem::relative(path, session.GetAssetRoot(), error);
+			if (error)
+				relative = path;
+			if (!session.SetEnvironment(relative.generic_string()))
+				m_AssetMessage = session.GetLastError();
+			else
+				m_AssetMessage.clear();
+			return;
+		}
+
 		if (kind == AssetKind::Script)
 		{
 			if (place)
@@ -1466,6 +1505,9 @@ namespace Tension::Editor
 		if (!session.IsPlaying() && ImGui::Button("Import"))
 			OpenPrompt(FilePrompt::ImportMesh, session);
 		ImGui::SameLine();
+		if (!session.IsPlaying() && ImGui::Button("HDR"))
+			OpenPrompt(FilePrompt::ImportEnvironment, session);
+		ImGui::SameLine();
 		if (ImGui::Button("Up"))
 			RefreshAssets(m_AssetDirectory.parent_path());
 		ImGui::SameLine();
@@ -1494,10 +1536,13 @@ namespace Tension::Editor
 			chosen != nullptr ? m_AssetDirectory / chosen->Name : std::filesystem::path{};
 		const bool meshOrScript =
 			chosen != nullptr && (chosen->Kind == AssetKind::Mesh || chosen->Kind == AssetKind::Script);
+		const bool assignable = meshOrScript || (chosen != nullptr && chosen->Kind == AssetKind::Environment);
 		ImGui::BeginDisabled(session.IsPlaying() || !meshOrScript);
 		if (ImGui::Button("Place"))
 			ApplyAsset(session, chosenPath, true);
+		ImGui::EndDisabled();
 		ImGui::SameLine();
+		ImGui::BeginDisabled(session.IsPlaying() || !assignable);
 		if (ImGui::Button("Assign"))
 			ApplyAsset(session, chosenPath, false);
 		ImGui::EndDisabled();
@@ -1517,6 +1562,8 @@ namespace Tension::Editor
 				label += "  mesh";
 			else if (entry.Kind == AssetKind::Script)
 				label += "  script";
+			else if (entry.Kind == AssetKind::Environment)
+				label += "  environment";
 
 			const bool selected = entry.Kind != AssetKind::Directory && entry.Name == m_AssetSelection;
 			const bool clicked = ImGui::Selectable(label.c_str(), selected, ImGuiSelectableFlags_AllowDoubleClick);
@@ -1546,7 +1593,8 @@ namespace Tension::Editor
 				else if (!session.IsPlaying())
 					ApplyAsset(session, path, true);
 			}
-			else if (!session.IsPlaying() && (entry.Kind == AssetKind::Mesh || entry.Kind == AssetKind::Script))
+			else if (!session.IsPlaying() && (entry.Kind == AssetKind::Mesh || entry.Kind == AssetKind::Script ||
+											  entry.Kind == AssetKind::Environment))
 			{
 				if (!session.AssignAsset(path))
 					m_AssetMessage = session.GetLastError();

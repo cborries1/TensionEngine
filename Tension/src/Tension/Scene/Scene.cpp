@@ -343,6 +343,7 @@ namespace Tension
 			return false;
 		}
 
+		m_Lighting = {};
 		return true;
 	}
 
@@ -959,6 +960,11 @@ namespace Tension
 	Vector3 Scene::GetGravity() const
 	{
 		return m_Physics.GetGravity();
+	}
+
+	void Scene::SetLighting(const SceneLighting& lighting)
+	{
+		m_Lighting = lighting;
 	}
 
 	void Scene::OnUpdate(Timestep timestep)

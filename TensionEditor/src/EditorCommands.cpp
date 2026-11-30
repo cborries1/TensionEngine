@@ -493,6 +493,22 @@ namespace Tension::Editor
 				return Require(session.SetGravity(Vector3(values[0], values[1], values[2])), session);
 			}
 
+			if (command == "set-environment")
+			{
+				if (tokens.size() != 2)
+					return Failed("set-environment expects a path");
+				return Require(session.SetEnvironment(tokens[1]), session);
+			}
+
+			if (command == "set-exposure")
+			{
+				float exposure = 0.0f;
+				std::string error;
+				if (!ParseFloats(tokens, 1, 1, &exposure, error))
+					return Failed(std::move(error));
+				return Require(session.SetExposure(exposure), session);
+			}
+
 			if (command == "save" || command == "load")
 			{
 				if (tokens.size() != 2)

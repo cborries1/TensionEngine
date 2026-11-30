@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Tension/Renderer/Camera.h"
+#include "Tension/Renderer/EnvironmentLibrary.h"
 #include "Tension/Renderer/MeshLibrary.h"
 #include "Tension/Renderer/PbrBrdf.h"
 #include "Tension/Renderer/RenderWorld.h"
@@ -24,9 +25,12 @@ namespace Tension
 	// The view used when a scene has no camera component.
 	Camera DefaultSceneCamera(float aspect);
 
-	// Instances, camera, and sun for one frame. Relative mesh paths resolve from assetRoot.
-	// A missing mesh is reported in error and skipped. Other instances are still returned.
-	RenderWorld BuildSceneFrame(const Scene& scene, MeshLibrary& meshes, const Camera& camera, std::uint32_t width,
-								std::uint32_t height, const std::filesystem::path& assetRoot, std::string& error);
+	// Instances, camera, sun, image-based light, soft shadows, SSAO, and ACES tonemapping for one frame.
+	// Relative mesh and environment paths resolve from assetRoot.
+	// A missing mesh or environment is reported in error and that part is skipped. Other instances are still returned.
+	// An empty environment path leaves RenderWorld::Environment null so the renderer uses its neutral light.
+	RenderWorld BuildSceneFrame(const Scene& scene, MeshLibrary& meshes, EnvironmentLibrary& environments,
+								const Camera& camera, std::uint32_t width, std::uint32_t height,
+								const std::filesystem::path& assetRoot, std::string& error);
 
 } // namespace Tension

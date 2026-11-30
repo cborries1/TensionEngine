@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Tension/Core/Layer.h"
+#include "Tension/Renderer/EnvironmentLibrary.h"
 #include "Tension/Renderer/MeshLibrary.h"
 #include "Tension/Scene/Scene.h"
 
@@ -40,6 +41,7 @@ namespace Tension
 
 		Scene m_Scene;
 		MeshLibrary m_Meshes;
+		EnvironmentLibrary m_Environments;
 		std::filesystem::path m_ScenePath;
 		std::string m_LastError;
 		std::string m_DeviceStatus = "Vulkan device has not been queried";
