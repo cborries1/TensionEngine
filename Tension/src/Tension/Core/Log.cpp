@@ -5,6 +5,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <cwchar>
 #include <exception>
 #include <fstream>
 #include <iostream>
@@ -31,7 +32,11 @@ namespace Tension
 		LogLevel s_Level = LogLevel::Info;
 		std::mutex s_LogMutex;
 		std::ofstream s_LogFile;
+#if defined(_WIN32)
+		wchar_t s_LogPath[1024] = {};
+#else
 		char s_LogPath[1024] = {};
+#endif
 		Log::Sink s_Sink = nullptr;
 		void* s_SinkUser = nullptr;
 		bool s_CrashDialog = false;
@@ -74,18 +79,39 @@ namespace Tension
 
 		void RememberPath(const std::filesystem::path& path)
 		{
+#if defined(_WIN32)
+			const std::wstring text = path.wstring();
+			const std::size_t count = std::min(text.size(), (sizeof(s_LogPath) / sizeof(s_LogPath[0])) - 1);
+			std::wmemcpy(s_LogPath, text.data(), count);
+			s_LogPath[count] = L'\0';
+#else
 			const std::string text = path.string();
 			const std::size_t count = std::min(text.size(), sizeof(s_LogPath) - 1);
 			std::memcpy(s_LogPath, text.data(), count);
 			s_LogPath[count] = '\0';
+#endif
+		}
+
+		std::FILE* OpenAppend()
+		{
+#if defined(_WIN32)
+			if (s_LogPath[0] == L'\0')
+				return nullptr;
+
+			std::FILE* file = nullptr;
+			if (_wfopen_s(&file, s_LogPath, L"ab") != 0)
+				return nullptr;
+			return file;
+#else
+			if (s_LogPath[0] == '\0')
+				return nullptr;
+			return std::fopen(s_LogPath, "ab");
+#endif
 		}
 
 		void AppendRaw(std::string_view message)
 		{
-			if (s_LogPath[0] == '\0')
-				return;
-
-			std::FILE* file = std::fopen(s_LogPath, "ab");
+			std::FILE* file = OpenAppend();
 			if (file == nullptr)
 				return;
 
