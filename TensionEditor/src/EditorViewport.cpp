@@ -450,63 +450,7 @@ namespace Tension::Editor
 
 	RenderWorld EditorViewport::BuildRenderWorld(const Scene& scene, MeshLibrary& meshes, std::string& error) const
 	{
-		error.clear();
-		RenderWorld world;
-		world.SceneCamera = GetViewCamera();
-		world.Sun = SceneDirectionalLight(scene);
-		world.Width = m_Width;
-		world.Height = m_Height;
-
-		for (const Entity entity : scene.GetEntities())
-		{
-			if (scene.IsPrefab(entity))
-				continue;
-
-			const MaterialComponent* material = scene.TryGetComponent<MaterialComponent>(entity);
-			const PrimitiveComponent* primitive = scene.TryGetComponent<PrimitiveComponent>(entity);
-			const MeshComponent* meshComponent = scene.TryGetComponent<MeshComponent>(entity);
-			if ((meshComponent == nullptr || meshComponent->AssetPath.empty()) && primitive == nullptr)
-				continue;
-			if (primitive != nullptr && (meshComponent == nullptr || meshComponent->AssetPath.empty()))
-			{
-				const TransformComponent* transform = scene.TryGetComponent<TransformComponent>(entity);
-				if (transform == nullptr)
-					continue;
-
-				RenderInstance instance;
-				instance.Geometry = meshes.Shape(*primitive, material);
-				instance.Transform = transform->GetMatrix();
-				world.Instances.push_back(instance);
-				continue;
-			}
-
-			const TransformComponent* transform = scene.TryGetComponent<TransformComponent>(entity);
-			if (transform == nullptr)
-				continue;
-
-			const std::filesystem::path resolved = Resolve(meshComponent->AssetPath);
-			if (resolved.empty())
-			{
-				error = "Mesh file is missing";
-				continue;
-			}
-
-			std::string importError;
-			const Mesh* geometry = material != nullptr ? meshes.LoadWithMaterial(resolved, *material, importError)
-													   : meshes.Load(resolved, importError);
-			if (geometry == nullptr)
-			{
-				error = importError.empty() ? "Mesh import failed" : importError;
-				continue;
-			}
-
-			RenderInstance instance;
-			instance.Geometry = geometry;
-			instance.Transform = transform->GetMatrix();
-			world.Instances.push_back(instance);
-		}
-
-		return world;
+		return BuildSceneFrame(scene, meshes, GetViewCamera(), m_Width, m_Height, m_AssetRoot, error);
 	}
 
 } // namespace Tension::Editor
