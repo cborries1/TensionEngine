@@ -11,10 +11,10 @@ namespace Tension
 			Bounds bounds;
 			for (const RenderInstance& instance : world.Instances)
 			{
-				if (instance.Mesh == nullptr)
+				if (instance.Geometry == nullptr)
 					continue;
 
-				bounds.Expand(instance.Mesh->ComputeBounds(instance.Transform));
+				bounds.Expand(instance.Geometry->ComputeBounds(instance.Transform));
 			}
 
 			return bounds;
@@ -25,10 +25,10 @@ namespace Tension
 			std::uint32_t count = 0;
 			for (const RenderInstance& instance : world.Instances)
 			{
-				if (instance.Mesh == nullptr)
+				if (instance.Geometry == nullptr)
 					continue;
 
-				count += static_cast<std::uint32_t>(instance.Mesh->Primitives.size());
+				count += static_cast<std::uint32_t>(instance.Geometry->Primitives.size());
 			}
 
 			return count;
@@ -41,7 +41,7 @@ namespace Tension
 	RenderSubmission Renderer::Draw(const RenderWorld& world)
 	{
 		RenderSubmission submission;
-		if (!world.Camera.IsValid())
+		if (!world.SceneCamera.IsValid())
 		{
 			submission.Error = "Camera is not valid";
 			return submission;
@@ -61,7 +61,7 @@ namespace Tension
 
 		for (const RenderInstance& instance : world.Instances)
 		{
-			if (instance.Mesh == nullptr)
+			if (instance.Geometry == nullptr)
 			{
 				submission.Error = "Render instance is missing a mesh";
 				return submission;
@@ -82,8 +82,8 @@ namespace Tension
 		}
 
 		PreparedFrame frame;
-		frame.View = world.Camera.View();
-		frame.Projection = world.Camera.Projection();
+		frame.View = world.SceneCamera.View();
+		frame.Projection = world.SceneCamera.Projection();
 		frame.Hdr = world.Hdr;
 		frame.Width = world.Width;
 		frame.Height = world.Height;

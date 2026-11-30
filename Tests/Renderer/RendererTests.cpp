@@ -27,9 +27,9 @@ namespace
 	{
 		Tension::RenderWorld world;
 		world.Instances.push_back({&mesh, Tension::Mat4(1.0f)});
-		world.Camera.SetPerspective(Tension::Pi * 0.5f, 1.0f, 0.1f, 50.0f);
-		world.Camera.LookAt(Tension::Vector3(0.0f, 2.0f, 4.0f), Tension::Vector3(0.0f),
-							Tension::Vector3(0.0f, 1.0f, 0.0f));
+		world.SceneCamera.SetPerspective(Tension::Pi * 0.5f, 1.0f, 0.1f, 50.0f);
+		world.SceneCamera.LookAt(Tension::Vector3(0.0f, 2.0f, 4.0f), Tension::Vector3(0.0f),
+								 Tension::Vector3(0.0f, 1.0f, 0.0f));
 		world.Sun.Direction = Tension::Vector3(-0.2f, -1.0f, -0.3f);
 		world.Width = 64;
 		world.Height = 48;
@@ -78,7 +78,7 @@ TEST_CASE("Renderer rejects an invalid camera and a missing mesh")
 		Tension::GraphicsDevice::Create(Tension::GraphicsApi::Vulkan);
 	Tension::Renderer renderer(*device);
 	Tension::RenderWorld world;
-	world.Camera.SetPerspective(0.0f, 1.0f, 0.1f, 10.0f);
+	world.SceneCamera.SetPerspective(0.0f, 1.0f, 0.1f, 10.0f);
 	const Tension::RenderSubmission invalidCamera = renderer.Draw(world);
 	CHECK_FALSE(invalidCamera.Error.empty());
 	CHECK_FALSE(invalidCamera.Frame.has_value());
@@ -86,7 +86,7 @@ TEST_CASE("Renderer rejects an invalid camera and a missing mesh")
 
 	const Tension::Mesh mesh = TriangleMesh();
 	Tension::RenderWorld missing = ValidWorld(mesh);
-	missing.Instances[0].Mesh = nullptr;
+	missing.Instances[0].Geometry = nullptr;
 	const Tension::RenderSubmission missingMesh = renderer.Draw(missing);
 	CHECK_FALSE(missingMesh.Error.empty());
 	CHECK_FALSE(missingMesh.Frame.has_value());

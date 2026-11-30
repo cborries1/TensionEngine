@@ -223,9 +223,9 @@ namespace Tension
 			StoreMatrix(uniform.ViewProjection, projection * frame.View);
 			StoreMatrix(uniform.ShadowViewProjection, shadowProjection * frame.ShadowView);
 			StoreMatrix(uniform.InverseProjection, glm::inverse(projection));
-			uniform.CameraPosition[0] = world.Camera.Position().x;
-			uniform.CameraPosition[1] = world.Camera.Position().y;
-			uniform.CameraPosition[2] = world.Camera.Position().z;
+			uniform.CameraPosition[0] = world.SceneCamera.Position().x;
+			uniform.CameraPosition[1] = world.SceneCamera.Position().y;
+			uniform.CameraPosition[2] = world.SceneCamera.Position().z;
 			uniform.CameraPosition[3] = frame.Hdr.Exposure;
 			uniform.LightDirection[0] = world.Sun.Direction.x;
 			uniform.LightDirection[1] = world.Sun.Direction.y;
@@ -697,10 +697,10 @@ namespace Tension
 		{
 			for (const RenderInstance& instance : world.Instances)
 			{
-				if (instance.Mesh == nullptr)
+				if (instance.Geometry == nullptr)
 					continue;
-				for (const MeshPrimitive& primitive : instance.Mesh->Primitives)
-					drawPrimitive(*instance.Mesh, primitive, instance.Transform * primitive.LocalToWorld, true);
+				for (const MeshPrimitive& primitive : instance.Geometry->Primitives)
+					drawPrimitive(*instance.Geometry, primitive, instance.Transform * primitive.LocalToWorld, true);
 			}
 		}
 
@@ -709,10 +709,10 @@ namespace Tension
 
 		for (const RenderInstance& instance : world.Instances)
 		{
-			if (instance.Mesh == nullptr)
+			if (instance.Geometry == nullptr)
 				continue;
-			for (const MeshPrimitive& primitive : instance.Mesh->Primitives)
-				drawPrimitive(*instance.Mesh, primitive, instance.Transform * primitive.LocalToWorld, false);
+			for (const MeshPrimitive& primitive : instance.Geometry->Primitives)
+				drawPrimitive(*instance.Geometry, primitive, instance.Transform * primitive.LocalToWorld, false);
 		}
 
 		commands->setTextureState(resources.Depth, nvrhi::AllSubresources, nvrhi::ResourceStates::ShaderResource);

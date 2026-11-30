@@ -17,14 +17,14 @@ namespace Tension
 
 	struct RenderInstance
 	{
-		const Mesh* Mesh = nullptr;
+		const Mesh* Geometry = nullptr;
 		Mat4 Transform{1.0f};
 	};
 
 	struct RenderWorld
 	{
 		std::vector<RenderInstance> Instances;
-		Camera Camera;
+		Camera SceneCamera;
 		DirectionalLight Sun;
 		const ImageBasedLight* Environment = nullptr;
 		ShadowSettings Shadows{};

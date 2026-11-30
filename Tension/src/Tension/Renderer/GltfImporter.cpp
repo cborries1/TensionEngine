@@ -438,37 +438,37 @@ namespace Tension
 			return import;
 		}
 
-		if (!LoadTextures(document.Data, baseFile, import.Mesh, import.Error))
+		if (!LoadTextures(document.Data, baseFile, import.Asset, import.Error))
 			return import;
 
-		import.Mesh.Materials.reserve(document.Data->materials_count);
+		import.Asset.Materials.reserve(document.Data->materials_count);
 		for (cgltf_size i = 0; i < document.Data->materials_count; ++i)
-			import.Mesh.Materials.push_back(MaterialFromGltf(document.Data, &document.Data->materials[i]));
-		if (import.Mesh.Materials.empty())
-			import.Mesh.Materials.push_back(PbrMaterial{});
+			import.Asset.Materials.push_back(MaterialFromGltf(document.Data, &document.Data->materials[i]));
+		if (import.Asset.Materials.empty())
+			import.Asset.Materials.push_back(PbrMaterial{});
 
 		if (document.Data->scene != nullptr)
 		{
 			for (cgltf_size i = 0; i < document.Data->scene->nodes_count; ++i)
-				AppendNode(document.Data, document.Data->scene->nodes[i], import.Mesh, import.Error);
+				AppendNode(document.Data, document.Data->scene->nodes[i], import.Asset, import.Error);
 		}
 		else
 		{
 			for (cgltf_size i = 0; i < document.Data->nodes_count; ++i)
 			{
 				if (document.Data->nodes[i].parent == nullptr)
-					AppendNode(document.Data, &document.Data->nodes[i], import.Mesh, import.Error);
+					AppendNode(document.Data, &document.Data->nodes[i], import.Asset, import.Error);
 			}
 		}
 
 		if (!import.Error.empty())
 		{
-			import.Mesh = Mesh{};
+			import.Asset = Mesh{};
 			return import;
 		}
 
-		if (import.Mesh.Name.empty() && document.Data->meshes_count > 0 && document.Data->meshes[0].name != nullptr)
-			import.Mesh.Name = document.Data->meshes[0].name;
+		if (import.Asset.Name.empty() && document.Data->meshes_count > 0 && document.Data->meshes[0].name != nullptr)
+			import.Asset.Name = document.Data->meshes[0].name;
 
 		return import;
 	}

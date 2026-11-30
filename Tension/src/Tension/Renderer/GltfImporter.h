@@ -11,7 +11,7 @@ namespace Tension
 
 	struct GltfImport
 	{
-		Mesh Mesh;
+		Mesh Asset;
 		std::string Error;
 
 		bool Ok() const

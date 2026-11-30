@@ -108,28 +108,28 @@ TEST_CASE("glTF import reads a triangle, its material, and its texture")
 	const Tension::GltfImport imported = Tension::GltfImporter::ImportMemory(glb.data(), glb.size(), {});
 
 	REQUIRE(imported.Ok());
-	CHECK(imported.Mesh.Name == "Triangle");
-	REQUIRE(imported.Mesh.Primitives.size() == 1);
-	REQUIRE(imported.Mesh.Primitives[0].Vertices.size() == 3);
-	REQUIRE(imported.Mesh.Primitives[0].Indices.size() == 3);
-	CHECK(imported.Mesh.Primitives[0].Vertices[1].Position.x == doctest::Approx(1.0f));
-	CHECK(imported.Mesh.Primitives[0].Vertices[0].Normal.z == doctest::Approx(1.0f));
-	CHECK(imported.Mesh.Primitives[0].Vertices[1].TexCoord.x == doctest::Approx(1.0f).epsilon(1.0e-4));
-	CHECK(imported.Mesh.Primitives[0].Vertices[1].TexCoord.y == doctest::Approx(0.0f).epsilon(1.0e-4));
-	CHECK(imported.Mesh.Primitives[0].Vertices[2].TexCoord.y == doctest::Approx(1.0f));
-	const Tension::Vector3 tangent(imported.Mesh.Primitives[0].Vertices[0].Tangent);
-	const Tension::Vector3 normal(imported.Mesh.Primitives[0].Vertices[0].Normal);
+	CHECK(imported.Asset.Name == "Triangle");
+	REQUIRE(imported.Asset.Primitives.size() == 1);
+	REQUIRE(imported.Asset.Primitives[0].Vertices.size() == 3);
+	REQUIRE(imported.Asset.Primitives[0].Indices.size() == 3);
+	CHECK(imported.Asset.Primitives[0].Vertices[1].Position.x == doctest::Approx(1.0f));
+	CHECK(imported.Asset.Primitives[0].Vertices[0].Normal.z == doctest::Approx(1.0f));
+	CHECK(imported.Asset.Primitives[0].Vertices[1].TexCoord.x == doctest::Approx(1.0f).epsilon(1.0e-4));
+	CHECK(imported.Asset.Primitives[0].Vertices[1].TexCoord.y == doctest::Approx(0.0f).epsilon(1.0e-4));
+	CHECK(imported.Asset.Primitives[0].Vertices[2].TexCoord.y == doctest::Approx(1.0f));
+	const Tension::Vector3 tangent(imported.Asset.Primitives[0].Vertices[0].Tangent);
+	const Tension::Vector3 normal(imported.Asset.Primitives[0].Vertices[0].Normal);
 	CHECK(glm::dot(tangent, normal) == doctest::Approx(0.0f).epsilon(1.0e-4));
 	CHECK(tangent.x == doctest::Approx(1.0f).epsilon(1.0e-3));
 	CHECK(tangent.y == doctest::Approx(0.0f).epsilon(1.0e-3));
 	CHECK(tangent.z == doctest::Approx(0.0f).epsilon(1.0e-3));
-	CHECK(imported.Mesh.Primitives[0].Vertices[0].Tangent.w == doctest::Approx(1.0f).epsilon(1.0e-4));
-	CHECK(imported.Mesh.Primitives[0].LocalToWorld[3].x == doctest::Approx(4.0f));
-	CHECK(imported.Mesh.Primitives[0].LocalToWorld[3].y == doctest::Approx(5.0f));
-	CHECK(imported.Mesh.Primitives[0].LocalToWorld[3].z == doctest::Approx(6.0f));
+	CHECK(imported.Asset.Primitives[0].Vertices[0].Tangent.w == doctest::Approx(1.0f).epsilon(1.0e-4));
+	CHECK(imported.Asset.Primitives[0].LocalToWorld[3].x == doctest::Approx(4.0f));
+	CHECK(imported.Asset.Primitives[0].LocalToWorld[3].y == doctest::Approx(5.0f));
+	CHECK(imported.Asset.Primitives[0].LocalToWorld[3].z == doctest::Approx(6.0f));
 
-	REQUIRE(imported.Mesh.Materials.size() == 1);
-	const Tension::PbrMaterial& material = imported.Mesh.Materials[0];
+	REQUIRE(imported.Asset.Materials.size() == 1);
+	const Tension::PbrMaterial& material = imported.Asset.Materials[0];
 	CHECK(material.Name == "Paint");
 	CHECK(material.BaseColorFactor.x == doctest::Approx(0.8f));
 	CHECK(material.MetallicFactor == doctest::Approx(0.25f));
@@ -142,12 +142,12 @@ TEST_CASE("glTF import reads a triangle, its material, and its texture")
 	CHECK(material.OcclusionStrength == doctest::Approx(0.8f));
 	CHECK(material.BaseColorTexture == 0);
 
-	REQUIRE(imported.Mesh.Textures.size() == 1);
+	REQUIRE(imported.Asset.Textures.size() == 1);
 	std::uint8_t red = 0;
 	std::uint8_t green = 0;
 	std::uint8_t blue = 0;
 	std::uint8_t alpha = 0;
-	imported.Mesh.Textures[0].Base().LoadRgba8(0, 0, red, green, blue, alpha);
+	imported.Asset.Textures[0].Base().LoadRgba8(0, 0, red, green, blue, alpha);
 	CHECK(red == 255);
 	CHECK(green == 0);
 	CHECK(blue == 0);
@@ -201,10 +201,10 @@ TEST_CASE("glTF import reads an external image next to the document")
 	std::filesystem::remove_all(directory);
 
 	REQUIRE(imported.Ok());
-	REQUIRE(imported.Mesh.Textures.size() == 1);
-	CHECK(imported.Mesh.Textures[0].Base().Width() == 1);
-	CHECK(imported.Mesh.Materials[0].MetallicFactor == doctest::Approx(1.0f));
-	CHECK(imported.Mesh.Materials[0].RoughnessFactor == doctest::Approx(1.0f));
-	REQUIRE(imported.Mesh.Primitives.size() == 1);
-	CHECK(imported.Mesh.Primitives[0].Indices.size() == 3);
+	REQUIRE(imported.Asset.Textures.size() == 1);
+	CHECK(imported.Asset.Textures[0].Base().Width() == 1);
+	CHECK(imported.Asset.Materials[0].MetallicFactor == doctest::Approx(1.0f));
+	CHECK(imported.Asset.Materials[0].RoughnessFactor == doctest::Approx(1.0f));
+	REQUIRE(imported.Asset.Primitives.size() == 1);
+	CHECK(imported.Asset.Primitives[0].Indices.size() == 3);
 }
