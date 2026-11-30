@@ -9,6 +9,7 @@ add_library(Tension STATIC
 	src/Tension/Core/Assert.cpp
 	src/Tension/Core/Timestep.cpp
 	src/Tension/Core/CommandLine.cpp
+	src/Tension/Core/QuotedText.cpp
 	src/Tension/Core/Layer.cpp
 	src/Tension/Core/LayerStack.cpp
 	src/Tension/Core/Application.cpp
@@ -22,6 +23,7 @@ add_library(Tension STATIC
 	src/Tension/Physics/PhysicsWorld.cpp
 	src/Tension/Scene/Scene.cpp
 	src/Tension/Scene/SceneScript.cpp
+	src/Tension/Scene/SceneDocument.cpp
 	src/Tension/Renderer/Image.cpp
 	src/Tension/Renderer/ImageDecoder.cpp
 	src/Tension/Renderer/StbImage.cpp
@@ -37,6 +39,7 @@ add_library(Tension STATIC
 	src/Tension/Renderer/Ssao.cpp
 	src/Tension/Renderer/HdrPipeline.cpp
 	src/Tension/Renderer/MeshGizmo.cpp
+	src/Tension/Renderer/MeshLibrary.cpp
 	src/Tension/Renderer/Renderer.cpp
 )
 

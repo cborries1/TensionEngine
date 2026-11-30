@@ -100,4 +100,27 @@ namespace Tension
 		std::string Source;
 	};
 
+	// Path of a glTF or GLB asset. Relative paths are resolved from the scene file's directory.
+	// An empty path means the entity has no mesh.
+	struct MeshComponent
+	{
+		static constexpr std::string_view TypeName = "Mesh";
+
+		std::string AssetPath;
+	};
+
+	// Metallic-roughness factors authored on an entity.
+	// At draw time they replace the factors on every material of the entity's mesh.
+	// Texture bindings, alpha mode, and the normal scale stay on the imported mesh.
+	struct MaterialComponent
+	{
+		static constexpr std::string_view TypeName = "Material";
+
+		std::string Name;
+		Vector4 BaseColorFactor{1.0f, 1.0f, 1.0f, 1.0f};
+		float MetallicFactor = 1.0f;
+		float RoughnessFactor = 1.0f;
+		Vector3 EmissiveFactor{0.0f, 0.0f, 0.0f};
+	};
+
 } // namespace Tension

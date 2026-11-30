@@ -55,6 +55,13 @@ namespace Tension
 			return m_AliveCount;
 		}
 
+		// Live entities and prefabs, in index order.
+		std::vector<Entity> GetEntities() const;
+
+		// Destroys every entity, running OnDestroy, and restores gravity to (0, -9.81, 0).
+		// Returns false when a script keeps creating entities until the creation cap.
+		bool Clear();
+
 		std::string GetTag(Entity entity) const;
 		void SetTag(Entity entity, std::string tag);
 		Entity FindEntity(std::string_view tag) const;
@@ -63,6 +70,7 @@ namespace Tension
 		Entity CreatePrefab(std::string name);
 		Entity FindPrefab(std::string_view name) const;
 		bool IsPrefab(Entity entity) const;
+		std::string GetPrefabName(Entity entity) const;
 		Entity SpawnPrefab(std::string_view name);
 		Entity SpawnEntity(Entity source);
 

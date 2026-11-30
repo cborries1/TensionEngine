@@ -33,12 +33,39 @@ Callers pass meshes from `GltfImporter`, an optional `ImageBasedLight` baked fro
 
 `ScriptComponent` source is Lua. `OnCreate`, `OnUpdate(dt)`, and `OnDestroy` are optional. `dt` is seconds. The global `entity` is the owner. `OnCreate` runs on the frame the script is attached, including for entities spawned earlier in that update. `OnUpdate` starts on the following update. The `Tension` table creates and destroys entities, spawns entities and prefabs, reads and writes transforms, and drives rigid bodies. `Scene::OnUpdate` is the frame step a layer calls.
 
+`SceneDocument` writes a `.tscene` file. `tension-scene 1` is the header. `gravity` is one line. Each entity block ends with `end-entity`. A `script` line gives a byte count, and the next bytes are the Lua source.
+
 Headless hosts exit after one frame unless `--frames` is set. `--frames 0` runs until `Application::Close`.
 
 ```bash
 ./build/TensionRuntime/TensionRuntime --headless --frames 1
 ./build/TensionEditor/TensionEditor --headless --frames 1
 ```
+
+## Editor
+
+`EditorSession` is the authoring API. It creates entities and prefabs, assigns rigid bodies, colliders, scripts, meshes, and materials, and saves or loads a scene. `EnterPlay` runs `Scene::OnUpdate`. `StopPlay` restores the scene from the moment play began. Editing commands fail during play.
+
+`TensionEditor --headless --commands <file>` runs that session from a text file. Each command prints one `tension>` line. `--scene` loads a scene first. `--play` enters play after the commands. Paths in the command file are relative to the scene directory when `--scene` is set, and otherwise to the command file's directory.
+
+`EditorViewport` calls `MeshGizmo` for the selected entity. Rays are world space, and the axis length and pick radius are the gizmo defaults. A window supplies the viewport size. The commands `pick-gizmo` and `translate` drive the gizmo without a pointer.
+
+```
+create Crate
+set-position 0 2 0
+add-rigidbody dynamic
+set-box 0.5 0.5 0.5
+set-mesh models/crate.gltf
+set-material Crate 0.8 0.2 0.1 1 0 0.6
+set-script-file crate.lua
+save game.tscene
+play
+tick 0.0166667
+stop
+export build/game build/TensionRuntime/TensionRuntime
+```
+
+`export <directory> <runtime>` copies the runtime executable and writes `game.tscene` beside it. Mesh files are copied under `assets/`, and glTF buffer or image URIs are copied with them. `TensionRuntime` loads `--scene`, or `game.tscene` next to the executable when `--scene` is absent. The runtime plays the scene. It has no editor commands and no gizmo.
 
 ## Layout
 

@@ -20,6 +20,15 @@ TEST_CASE("Command line reads flags and unsigned options")
 	REQUIRE(frames.has_value());
 	CHECK(*frames == 12);
 	CHECK_FALSE(commandLine.GetUInt64("--missing").has_value());
+
+	char sceneFlag[] = "--scene";
+	char sceneValue[] = "game.tscene";
+	char* sceneArgv[] = {arg0, sceneFlag, sceneValue};
+	const Tension::CommandLine sceneLine(3, sceneArgv);
+	const std::optional<std::string> scene = sceneLine.GetString("--scene");
+	REQUIRE(scene.has_value());
+	CHECK(*scene == "game.tscene");
+	CHECK_FALSE(sceneLine.GetString("--missing").has_value());
 }
 
 TEST_CASE("Invalid frame counts are rejected")

@@ -93,6 +93,11 @@ namespace Tension
 		m_Running = false;
 	}
 
+	void Application::SetExitCode(int code)
+	{
+		m_ExitCode = code;
+	}
+
 	void Application::PushLayer(std::unique_ptr<Layer> layer)
 	{
 		m_LayerStack.PushLayer(std::move(layer));

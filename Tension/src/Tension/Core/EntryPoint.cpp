@@ -17,8 +17,9 @@ int main(int argc, char** argv)
 		}
 
 		application->Run();
+		const int exitCode = application->GetExitCode();
 		delete application;
-		return 0;
+		return exitCode;
 	}
 	catch (const std::exception& exception)
 	{

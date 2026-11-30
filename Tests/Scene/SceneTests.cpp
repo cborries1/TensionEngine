@@ -20,6 +20,24 @@ namespace
 
 } // namespace
 
+TEST_CASE("Scene clear destroys entities and restores gravity")
+{
+	Tension::Scene scene;
+	scene.SetGravity({1.0f, 2.0f, 3.0f});
+	const Tension::Entity live = scene.CreateEntity("Live");
+	const Tension::Entity prefab = scene.CreatePrefab("Crate");
+	CHECK(scene.GetEntities().size() == 2);
+
+	CHECK(scene.Clear());
+	CHECK(scene.GetEntityCount() == 0);
+	CHECK(scene.GetEntities().empty());
+	CHECK_FALSE(scene.IsAlive(live));
+	CHECK_FALSE(scene.IsAlive(prefab));
+	CHECK(scene.GetGravity().x == doctest::Approx(0.0f));
+	CHECK(scene.GetGravity().y == doctest::Approx(-9.81f));
+	CHECK(scene.GetGravity().z == doctest::Approx(0.0f));
+}
+
 TEST_CASE("Scene reuses entity indexes and rejects stale ids")
 {
 	Tension::Scene scene;

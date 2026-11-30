@@ -40,6 +40,11 @@ namespace Tension
 
 		void Run();
 		void Close();
+		void SetExitCode(int code);
+		int GetExitCode() const
+		{
+			return m_ExitCode;
+		}
 
 		void PushLayer(std::unique_ptr<Layer> layer);
 		void PushOverlay(std::unique_ptr<Layer> overlay);
@@ -62,6 +67,7 @@ namespace Tension
 		LayerStack m_LayerStack;
 		Timer m_Timer;
 		bool m_Running = false;
+		int m_ExitCode = 0;
 		std::uint64_t m_FrameIndex = 0;
 
 		static Application* s_Instance;
