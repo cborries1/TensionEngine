@@ -15,6 +15,14 @@ add_executable(TensionEditor
 target_link_libraries(TensionEditor PRIVATE Tension Tension::ImGui)
 tension_configure_cpp_target(TensionEditor)
 
+# Double-click launch is a GUI process. The Windows subsystem still enters through main.
+if(WIN32)
+	set_target_properties(TensionEditor PROPERTIES WIN32_EXECUTABLE TRUE)
+	if(MSVC)
+		target_link_options(TensionEditor PRIVATE "/ENTRY:mainCRTStartup")
+	endif()
+endif()
+
 # Pixel loops for the editor image. Optimized so the editor stays responsive when the
 # rest of a debug build is unoptimized.
 if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang|AppleClang")
@@ -29,4 +37,12 @@ if(TENSION_BUILD_TESTS)
 	add_test(NAME TensionEditorRejectsUnknownEntity
 		COMMAND TensionEditor --headless --frames 1 --commands "${CMAKE_SOURCE_DIR}/Tests/Editor/missing.commands")
 	set_tests_properties(TensionEditorRejectsUnknownEntity PROPERTIES WILL_FAIL TRUE)
+
+	find_package(Python3 COMPONENTS Interpreter QUIET)
+	if(Python3_FOUND)
+		add_test(NAME TensionEditorPackage
+			COMMAND ${Python3_EXECUTABLE} "${CMAKE_SOURCE_DIR}/scripts/package_editor.py"
+				--executable $<TARGET_FILE:TensionEditor>
+				--destination "${CMAKE_BINARY_DIR}/editor-package")
+	endif()
 endif()
