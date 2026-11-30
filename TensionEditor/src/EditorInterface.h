@@ -58,7 +58,8 @@ namespace Tension::Editor
 			ConfirmNew,
 			OpenScene,
 			SaveScene,
-			ExportGame
+			ExportGame,
+			ImportMesh
 		};
 
 		// Text the inspector keeps while that widget is being edited.

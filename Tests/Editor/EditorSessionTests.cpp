@@ -675,6 +675,34 @@ TEST_CASE("Play shows the scene camera and the authored light")
 	CHECK(restored.Sun.Intensity == doctest::Approx(1.0f));
 }
 
+TEST_CASE("Importing a glTF copies the mesh and its buffer")
+{
+	const std::filesystem::path source = std::filesystem::temp_directory_path() / "tension-import-source";
+	const std::filesystem::path project = std::filesystem::temp_directory_path() / "tension-import-project";
+	std::filesystem::remove_all(source);
+	std::filesystem::remove_all(project);
+	WriteTriangle(source);
+	std::filesystem::create_directories(project);
+
+	Tension::Editor::EditorSession session;
+	session.SetAssetRoot(project);
+	const std::string stored = session.ImportMesh(source / "triangle.gltf");
+	CHECK(stored == "triangle.gltf");
+	CHECK(std::filesystem::is_regular_file(project / "triangle.gltf"));
+	CHECK(std::filesystem::is_regular_file(project / "triangle.bin"));
+
+	const Tension::Entity placed = session.PlaceMesh(stored);
+	REQUIRE(placed);
+	const Tension::MeshComponent* mesh = session.GetScene().TryGetComponent<Tension::MeshComponent>(placed);
+	REQUIRE(mesh != nullptr);
+	CHECK(mesh->AssetPath == "triangle.gltf");
+
+	std::string error;
+	const Tension::RenderWorld world = session.BuildRenderWorld(error);
+	CHECK(error.empty());
+	CHECK(world.Instances.size() == 1);
+}
+
 TEST_CASE("Editor console records a device error")
 {
 	Tension::Editor::EditorConsole console;

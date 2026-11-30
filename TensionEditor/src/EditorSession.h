@@ -104,6 +104,9 @@ namespace Tension::Editor
 		bool RemoveScript();
 		// Assigns a .gltf, .glb, or .lua file to the selection. One unchanged assign is not an undo step.
 		bool AssignAsset(const std::filesystem::path& path);
+		// Copies a glTF or GLB and its relative files into the asset root.
+		// Returns the stored project path, or empty when the import fails.
+		std::string ImportMesh(const std::filesystem::path& source);
 		Entity PlaceMesh(const std::filesystem::path& path);
 		Entity PlaceScript(const std::filesystem::path& path);
 		bool SetMesh(std::string assetPath);

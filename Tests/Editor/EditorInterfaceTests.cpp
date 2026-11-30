@@ -175,6 +175,57 @@ TEST_CASE("Viewport pointer selects and transforms the entity")
 	CHECK(session.StopPlay());
 }
 
+TEST_CASE("The viewport shades a mesh by its material and the directional light")
+{
+	Tension::Editor::EditorViewport viewport;
+	viewport.SetSize(80, 60);
+	Tension::Scene scene;
+
+	Tension::Mesh mesh;
+	Tension::MeshPrimitive primitive;
+	Tension::MeshVertex a;
+	a.Position = {-1.0f, -1.0f, 1.0f};
+	Tension::MeshVertex b;
+	b.Position = {1.0f, -1.0f, 1.0f};
+	Tension::MeshVertex c;
+	c.Position = {0.0f, 1.0f, 1.0f};
+	primitive.Vertices = {a, b, c};
+	primitive.Indices = {0, 2, 1};
+	Tension::PbrMaterial material;
+	material.BaseColorFactor = {1.0f, 1.0f, 1.0f, 1.0f};
+	mesh.Materials.push_back(material);
+	mesh.Primitives.push_back(primitive);
+
+	Tension::RenderWorld world;
+	Tension::RenderInstance instance;
+	instance.Geometry = &mesh;
+	instance.Transform = Tension::Mat4(1.0f);
+	world.Instances.push_back(instance);
+	world.SceneCamera = viewport.GetCamera();
+	world.Sun.Direction = {0.0f, 0.0f, -1.0f};
+	world.Sun.Color = {1.0f, 0.0f, 0.0f};
+	world.Sun.Intensity = 1.0f;
+
+	std::vector<std::uint8_t> redLit(80 * 60 * 4, 0);
+	Tension::Editor::ViewportPicture::Draw(viewport, scene, world, redLit.data(), 80, 60);
+	const std::uint8_t* redCenter = redLit.data() + (30 * 80 + 40) * 4;
+	CHECK(redCenter[0] > redCenter[1] + 20);
+
+	world.Sun.Color = {1.0f, 1.0f, 1.0f};
+	std::vector<std::uint8_t> whiteLit(80 * 60 * 4, 0);
+	Tension::Editor::ViewportPicture::Draw(viewport, scene, world, whiteLit.data(), 80, 60);
+	const std::uint8_t* whiteCenter = whiteLit.data() + (30 * 80 + 40) * 4;
+	CHECK(whiteCenter[1] > redCenter[1] + 20);
+
+	mesh.Materials[0].BaseColorFactor = {0.0f, 0.0f, 0.0f, 1.0f};
+	mesh.Materials[0].EmissiveFactor = {0.0f, 1.0f, 0.0f};
+	world.Sun.Intensity = 0.0f;
+	std::vector<std::uint8_t> emissive(80 * 60 * 4, 0);
+	Tension::Editor::ViewportPicture::Draw(viewport, scene, world, emissive.data(), 80, 60);
+	const std::uint8_t* emissiveCenter = emissive.data() + (30 * 80 + 40) * 4;
+	CHECK(emissiveCenter[1] > emissiveCenter[0] + 20);
+}
+
 TEST_CASE("The editor window builds, saves, and plays a scene")
 {
 	Tension::Editor::EditorSession session;

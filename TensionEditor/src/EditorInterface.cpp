@@ -1190,6 +1190,8 @@ namespace Tension::Editor
 			title = "Save Scene";
 		else if (m_Prompt == FilePrompt::ExportGame)
 			title = "Export Runtime";
+		else if (m_Prompt == FilePrompt::ImportMesh)
+			title = "Import glTF";
 
 		ImGui::SetNextWindowPos(ImVec2(view->Pos.x + view->Size.x * 0.5f, view->Pos.y + view->Size.y * 0.5f),
 								ImGuiCond_Always, ImVec2(0.5f, 0.5f));
@@ -1266,6 +1268,21 @@ namespace Tension::Editor
 				m_Prompt = FilePrompt::None;
 			else
 				m_PromptError = session.GetLastError();
+		}
+		if (m_Prompt == FilePrompt::ImportMesh && ImGui::Button("Import"))
+		{
+			const std::filesystem::path path = m_BrowserDirectory / m_FileName;
+			const std::string stored = session.ImportMesh(path);
+			if (stored.empty())
+				m_PromptError = session.GetLastError();
+			else if (!session.PlaceMesh(stored))
+				m_PromptError = session.GetLastError();
+			else
+			{
+				m_Prompt = FilePrompt::None;
+				RefreshAssets(session.GetAssetRoot());
+				m_AssetMessage.clear();
+			}
 		}
 		ImGui::SameLine();
 		if (ImGui::Button("Cancel"))
@@ -1450,6 +1467,9 @@ namespace Tension::Editor
 		ImGui::Begin("Asset Browser", nullptr, PanelFlags());
 		if (ImGui::Button("Project"))
 			RefreshAssets(m_AssetRoot);
+		ImGui::SameLine();
+		if (!session.IsPlaying() && ImGui::Button("Import"))
+			OpenPrompt(FilePrompt::ImportMesh, session);
 		ImGui::SameLine();
 		if (ImGui::Button("Up"))
 			RefreshAssets(m_AssetDirectory.parent_path());
