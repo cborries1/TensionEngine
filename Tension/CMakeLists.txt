@@ -85,6 +85,10 @@ if(NOT TENSION_GLSLANG_LIBS)
 	set(TENSION_GLSLANG_LIBS glslang SPIRV glslang-default-resource-limits)
 endif()
 
+if(UNIX AND NOT APPLE)
+	find_package(X11 REQUIRED)
+endif()
+
 target_link_libraries(Tension
 	PUBLIC
 		glm
@@ -99,6 +103,14 @@ target_link_libraries(Tension
 		Tension::Miniaudio
 		reactphysics3d
 )
+
+if(UNIX AND NOT APPLE)
+	target_link_libraries(Tension PRIVATE X11::X11)
+	target_link_libraries(Tension INTERFACE $<LINK_ONLY:X11::X11>)
+elseif(APPLE)
+	target_sources(Tension PRIVATE src/Platform/GLFW/CocoaPresent.mm)
+	target_link_libraries(Tension PRIVATE "-framework Cocoa")
+endif()
 
 # Static libraries do not absorb their private link dependencies. Executables
 # that link Tension still need those libraries on the link line.

@@ -1,0 +1,216 @@
+#include <doctest/doctest.h>
+
+#include "EditorInterface.h"
+#include "EditorSession.h"
+#include "GuiDrawList.h"
+#include "ViewportPicture.h"
+
+#include <imgui.h>
+#include <imgui_internal.h>
+
+#include <cstdint>
+#include <vector>
+
+namespace
+{
+
+	bool PixelIsClear(const std::uint8_t* pixel)
+	{
+		return pixel[0] == Tension::Editor::ViewportPicture::ClearR &&
+			   pixel[1] == Tension::Editor::ViewportPicture::ClearG &&
+			   pixel[2] == Tension::Editor::ViewportPicture::ClearB;
+	}
+
+} // namespace
+
+TEST_CASE("Gui rasterizer covers a triangle and respects its scissor")
+{
+	Tension::Editor::GuiDrawList list;
+	Tension::Editor::GuiVertex a;
+	a.X = 0.0f;
+	a.Y = 0.0f;
+	a.R = 240;
+	a.G = 10;
+	a.B = 10;
+	Tension::Editor::GuiVertex b = a;
+	b.X = 12.0f;
+	Tension::Editor::GuiVertex c = a;
+	c.Y = 12.0f;
+	list.Vertices = {a, b, c};
+	list.Indices = {0, 1, 2};
+	Tension::Editor::GuiCommand command;
+	command.ClipMinX = 0.0f;
+	command.ClipMinY = 0.0f;
+	command.ClipMaxX = 4.0f;
+	command.ClipMaxY = 4.0f;
+	command.IndexCount = 3;
+	list.Commands.push_back(command);
+
+	std::vector<std::uint8_t> pixels(8 * 8 * 4, 0);
+	Tension::Editor::RasterizeGuiDrawList(list, pixels.data(), 8, 8);
+	const std::uint8_t* inside = pixels.data() + (2 * 8 + 2) * 4;
+	const std::uint8_t* clipped = pixels.data() + (6 * 8 + 1) * 4;
+	CHECK(inside[0] == 240);
+	CHECK(inside[1] == 10);
+	CHECK(clipped[0] == 0);
+}
+
+TEST_CASE("Viewport picture draws an entity in front of the camera")
+{
+	Tension::Editor::EditorSession session;
+	const Tension::Entity entity = session.CreateEntity("Box");
+	REQUIRE(entity);
+	CHECK(session.SetTranslation(Tension::Vector3(0.0f)));
+	session.SetViewportSize(80, 60);
+
+	std::string error;
+	const Tension::RenderWorld world = session.BuildRenderWorld(error);
+	std::vector<std::uint8_t> pixels(80 * 60 * 4, 0);
+	Tension::Editor::ViewportPicture::Draw(session.GetViewport(), session.GetScene(), world, pixels.data(), 80, 60);
+
+	const std::uint8_t* center = pixels.data() + (30 * 80 + 40) * 4;
+	CHECK_FALSE(PixelIsClear(center));
+}
+
+TEST_CASE("Viewport pointer selects and transforms the entity")
+{
+	Tension::Editor::EditorSession session;
+	const Tension::Entity center = session.CreateEntity("Center");
+	REQUIRE(center);
+	CHECK(session.SetTranslation(Tension::Vector3(0.0f)));
+	const Tension::Entity side = session.CreateEntity("Side");
+	REQUIRE(side);
+	CHECK(session.SetTranslation(Tension::Vector3(8.0f, 0.0f, 0.0f)));
+	session.SetViewportSize(320, 240);
+
+	Tension::Editor::ViewportPointer select;
+	select.X = 160.0f;
+	select.Y = 120.0f;
+	select.LeftDown = true;
+	select.LeftPressed = true;
+	const Tension::Editor::ViewportAction selected = session.ApplyViewportPointer(select);
+	CHECK(selected.SelectionChanged);
+	CHECK(session.GetSelection() == center);
+
+	const float length = session.GetViewport().GizmoLength(session.GetScene());
+	float startX = 0.0f;
+	float startY = 0.0f;
+	float endX = 0.0f;
+	float endY = 0.0f;
+	const Tension::Vector3 axisPoint(length * 0.5f, 0.0f, 0.0f);
+	const Tension::Vector3 draggedPoint(length * 0.5f + 2.0f, 0.0f, 0.0f);
+	REQUIRE(session.GetViewport().GetCamera().WorldToScreen(axisPoint, 320.0f, 240.0f, startX, startY));
+	REQUIRE(session.GetViewport().GetCamera().WorldToScreen(draggedPoint, 320.0f, 240.0f, endX, endY));
+
+	Tension::Editor::ViewportPointer press;
+	press.X = startX;
+	press.Y = startY;
+	press.LeftDown = true;
+	press.LeftPressed = true;
+	session.ApplyViewportPointer(press);
+	Tension::Editor::ViewportPointer drag = press;
+	drag.LeftPressed = false;
+	drag.X = endX;
+	drag.Y = endY;
+	const Tension::Editor::ViewportAction translated = session.ApplyViewportPointer(drag);
+	CHECK(translated.TransformChanged);
+	const Tension::Vector3 moved = session.GetScene().GetTranslation(center);
+	CHECK(moved.x == doctest::Approx(2.0f).epsilon(0.05));
+	CHECK(moved.y == doctest::Approx(0.0f).epsilon(0.05));
+	CHECK(moved.z == doctest::Approx(0.0f).epsilon(0.05));
+
+	CHECK(session.SetTranslation(Tension::Vector3(0.0f)));
+	session.GetViewport().SetTool(Tension::Editor::ViewportTool::Scale);
+	session.ApplyViewportPointer(press);
+	const Tension::Editor::ViewportAction scaled = session.ApplyViewportPointer(drag);
+	CHECK(scaled.TransformChanged);
+	CHECK(session.GetScene().GetScale(center).x > 1.5f);
+
+	CHECK(session.SetScale(Tension::Vector3(1.0f)));
+	session.GetViewport().SetTool(Tension::Editor::ViewportTool::Rotate);
+	const Tension::Vector3 ringStart(length, 0.0f, 0.0f);
+	const Tension::Vector3 ringEnd(0.0f, 0.0f, length);
+	REQUIRE(session.GetViewport().GetCamera().WorldToScreen(ringStart, 320.0f, 240.0f, startX, startY));
+	REQUIRE(session.GetViewport().GetCamera().WorldToScreen(ringEnd, 320.0f, 240.0f, endX, endY));
+	press.X = startX;
+	press.Y = startY;
+	drag.X = endX;
+	drag.Y = endY;
+	session.ApplyViewportPointer(press);
+	const Tension::Editor::ViewportAction rotated = session.ApplyViewportPointer(drag);
+	CHECK(rotated.TransformChanged);
+	const Tension::TransformComponent* transform =
+		session.GetScene().TryGetComponent<Tension::TransformComponent>(center);
+	REQUIRE(transform != nullptr);
+	const Tension::Vector3 turned = transform->Rotation * Tension::Vector3(1.0f, 0.0f, 0.0f);
+	CHECK(turned.z > 0.5f);
+
+	session.ApplyViewportPointer({});
+	const Tension::Vector3 beforeOrbit = session.GetViewport().GetCamera().Position();
+	Tension::Editor::ViewportPointer orbit;
+	orbit.X = 20.0f;
+	orbit.Y = 20.0f;
+	orbit.RightDown = true;
+	orbit.RightPressed = true;
+	session.ApplyViewportPointer(orbit);
+	orbit.RightPressed = false;
+	orbit.X = 90.0f;
+	CHECK(session.ApplyViewportPointer(orbit).CameraMoved);
+	CHECK(glm::length(session.GetViewport().GetCamera().Position() - beforeOrbit) > 0.05f);
+
+	CHECK(session.EnterPlay());
+	const Tension::Vector3 playing = session.GetScene().GetTranslation(center);
+	session.GetViewport().SetTool(Tension::Editor::ViewportTool::Translate);
+	press.X = startX;
+	press.Y = startY;
+	session.ApplyViewportPointer(press);
+	drag.X = endX;
+	drag.Y = endY;
+	const Tension::Editor::ViewportAction blocked = session.ApplyViewportPointer(drag);
+	CHECK_FALSE(blocked.TransformChanged);
+	CHECK(session.GetScene().GetTranslation(center).x == doctest::Approx(playing.x).epsilon(1.0e-4));
+	CHECK(session.StopPlay());
+}
+
+TEST_CASE("Editor interface builds the hierarchy, viewport, and inspector")
+{
+	Tension::Editor::EditorSession session;
+	REQUIRE(session.CreateEntity("Crate"));
+	CHECK(session.IsDirty());
+	CHECK(session.NewScene());
+	CHECK_FALSE(session.IsDirty());
+	CHECK(session.GetScene().GetEntityCount() == 0);
+	REQUIRE(session.CreateEntity("Crate"));
+
+	Tension::Editor::EditorInterface interface;
+	ImGui::GetIO().DisplaySize = ImVec2(1440.0f, 900.0f);
+	ImGui::NewFrame();
+	interface.Draw(session, "No Vulkan physical device is available");
+	ImGui::Render();
+
+	const ImDrawData* data = ImGui::GetDrawData();
+	REQUIRE(data != nullptr);
+	CHECK(data->TotalVtxCount > 0);
+	CHECK(ImGui::FindWindowByName("Hierarchy") != nullptr);
+	CHECK(ImGui::FindWindowByName("Viewport") != nullptr);
+	CHECK(ImGui::FindWindowByName("Inspector") != nullptr);
+	CHECK(ImGui::FindWindowByName("Status") != nullptr);
+}
+
+TEST_CASE("Editor session save records the scene path and clears the dirty flag")
+{
+	Tension::Editor::EditorSession session;
+	REQUIRE(session.CreateEntity("Crate"));
+	CHECK(session.IsDirty());
+	const std::filesystem::path path =
+		std::filesystem::temp_directory_path() / "tension-editor-interface" / "game.tscene";
+	std::filesystem::create_directories(path.parent_path());
+	CHECK(session.Save(path));
+	CHECK_FALSE(session.IsDirty());
+	CHECK(session.GetScenePath() == path);
+
+	Tension::Editor::EditorSession loaded;
+	CHECK(loaded.Load(path));
+	CHECK(loaded.GetScenePath() == path);
+	CHECK(loaded.GetScene().FindEntity("Crate"));
+}

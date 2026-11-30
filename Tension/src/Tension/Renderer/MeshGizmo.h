@@ -27,9 +27,9 @@ namespace Tension
 		Vector3 Point{0.0f};
 	};
 
-	// Translate gizmo for a mesh position.
-	// The editor calls PickTranslate and Translate. The hit test lives here so a viewport
-	// can position a mesh without owning the axis math.
+	// World-axis gizmo for a mesh position.
+	// Translate and scale use the axis segment. Rotate uses the circle in the plane perpendicular to the axis.
+	// The hit tests live here so a viewport can edit a mesh without owning the axis math.
 	class MeshGizmo
 	{
 	public:
@@ -40,6 +40,17 @@ namespace Tension
 													 float pickRadius);
 		static Vector3 Translate(Vector3 position, GizmoAxis axis, const GizmoRay& startRay,
 								 const GizmoRay& currentRay);
+
+		static std::optional<GizmoHit> PickRotate(Vector3 position, const GizmoRay& ray, float radius,
+												  float pickRadius);
+		static Quaternion Rotate(Quaternion rotation, GizmoAxis axis, Vector3 position, const GizmoRay& startRay,
+								 const GizmoRay& currentRay);
+
+		static std::optional<GizmoHit> PickScale(Vector3 position, const GizmoRay& ray, float axisLength,
+												 float pickRadius);
+		// Adds the world-axis drag to scale, expressed in the entity's local axes.
+		static Vector3 Scale(Vector3 scale, Quaternion rotation, GizmoAxis axis, Vector3 position,
+							 const GizmoRay& startRay, const GizmoRay& currentRay);
 	};
 
 } // namespace Tension

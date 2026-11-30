@@ -43,6 +43,12 @@ namespace Tension
 
 		bool IsValid() const;
 
+		// pixelX and pixelY are viewport pixels with the origin at the top left.
+		// The ray starts on the near plane and points into the view.
+		bool ScreenPointToRay(float pixelX, float pixelY, float width, float height, Vector3& origin,
+							  Vector3& direction) const;
+		bool WorldToScreen(Vector3 world, float width, float height, float& pixelX, float& pixelY) const;
+
 	private:
 		float m_FovY = 1.0f;
 		float m_Aspect = 1.0f;

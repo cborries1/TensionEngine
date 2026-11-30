@@ -13,9 +13,9 @@
 namespace Tension::Editor
 {
 
-	// Headless authoring session. An agent creates entities, assigns components, saves the scene,
-	// and enters play. Play runs Scene::OnUpdate. Stop restores the scene from the moment play began.
-	// Editing commands fail while play is active.
+	// Authoring session shared by the command file and the graphical editor.
+	// Play runs Scene::OnUpdate. Stop restores the scene from the moment play began.
+	// Editing commands fail while play is active. The viewport pointer still orbits the camera.
 	class EditorSession
 	{
 	public:
@@ -88,6 +88,7 @@ namespace Tension::Editor
 		bool RemoveRigidBody();
 		bool RemoveColliders();
 		bool SetScript(std::string source);
+		bool SetScriptName(std::string name);
 		bool RemoveScript();
 		bool SetMesh(std::string assetPath);
 		bool RemoveMesh();
@@ -95,6 +96,16 @@ namespace Tension::Editor
 		bool RemoveMaterial();
 		bool SetGravity(Vector3 gravity);
 
+		bool IsDirty() const
+		{
+			return m_Dirty;
+		}
+		const std::filesystem::path& GetScenePath() const
+		{
+			return m_ScenePath;
+		}
+
+		bool NewScene();
 		bool Save(const std::filesystem::path& path);
 		bool Load(const std::filesystem::path& path);
 
@@ -105,6 +116,7 @@ namespace Tension::Editor
 
 		std::optional<GizmoHit> PickTranslate(const GizmoRay& ray) const;
 		bool TranslateSelection(const GizmoRay& start, const GizmoRay& current);
+		ViewportAction ApplyViewportPointer(const ViewportPointer& pointer);
 
 		RenderWorld BuildRenderWorld(std::string& error);
 
@@ -115,6 +127,7 @@ namespace Tension::Editor
 	private:
 		bool Fail(std::string error);
 		bool Succeed();
+		bool Edited();
 		bool RequireEdit();
 		bool RequireSelection();
 		void RememberSelection();
@@ -124,12 +137,14 @@ namespace Tension::Editor
 		EditorViewport m_Viewport;
 		MeshLibrary m_Meshes;
 		std::filesystem::path m_AssetRoot;
+		std::filesystem::path m_ScenePath;
 		std::string m_PlaySnapshot;
 		std::string m_SelectionName;
 		std::size_t m_SelectionMatch = 0;
 		bool m_SelectionPrefab = false;
 		bool m_HasPlaySelection = false;
 		bool m_Playing = false;
+		bool m_Dirty = false;
 		std::string m_LastError;
 	};
 

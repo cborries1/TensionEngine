@@ -19,9 +19,11 @@ add_executable(TensionTests
 	Renderer/SsaoTests.cpp
 	Renderer/HdrPipelineTests.cpp
 	Renderer/MeshGizmoTests.cpp
+	Renderer/CameraTests.cpp
 	Renderer/MeshLibraryTests.cpp
 	Renderer/RendererTests.cpp
 	Editor/EditorSessionTests.cpp
+	Editor/EditorInterfaceTests.cpp
 	Editor/RuntimeLayerTests.cpp
 	Scene/FeatureSceneTests.cpp
 )
@@ -30,6 +32,9 @@ target_sources(TensionTests PRIVATE
 	"${CMAKE_SOURCE_DIR}/TensionEditor/src/EditorSession.cpp"
 	"${CMAKE_SOURCE_DIR}/TensionEditor/src/EditorCommands.cpp"
 	"${CMAKE_SOURCE_DIR}/TensionEditor/src/EditorViewport.cpp"
+	"${CMAKE_SOURCE_DIR}/TensionEditor/src/ViewportPicture.cpp"
+	"${CMAKE_SOURCE_DIR}/TensionEditor/src/GuiDrawList.cpp"
+	"${CMAKE_SOURCE_DIR}/TensionEditor/src/EditorInterface.cpp"
 	"${CMAKE_SOURCE_DIR}/TensionEditor/src/GameExport.cpp"
 	"${CMAKE_SOURCE_DIR}/TensionEditor/src/EditorLayer.cpp"
 	"${CMAKE_SOURCE_DIR}/TensionRuntime/src/RuntimeLayer.cpp"
@@ -52,7 +57,7 @@ file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/TensionTestPaths.h" CONTENT
 
 add_dependencies(TensionTests TensionEditor TensionRuntime)
 
-target_link_libraries(TensionTests PRIVATE Tension doctest)
+target_link_libraries(TensionTests PRIVATE Tension Tension::ImGui doctest)
 tension_configure_cpp_target(TensionTests)
 
 add_test(NAME TensionTests COMMAND TensionTests)
