@@ -2,6 +2,7 @@
 
 #include "Tension/Renderer/GltfImporter.h"
 #include "Tension/Renderer/PbrMaterial.h"
+#include "Tension/Renderer/PrimitiveMesh.h"
 
 #include <format>
 #include <utility>
@@ -130,6 +131,30 @@ namespace Tension
 		ApplyMaterial(cached.Asset, material);
 		const auto stored = m_Meshes.insert_or_assign(cacheKey, std::move(cached));
 		return &stored.first->second.Asset;
+	}
+
+	const Mesh* MeshLibrary::Shape(const PrimitiveComponent& primitive, const MaterialComponent* material)
+	{
+		const char* shapeName = "cube";
+		if (primitive.Shape == PrimitiveShape::Sphere)
+			shapeName = "sphere";
+		else if (primitive.Shape == PrimitiveShape::Plane)
+			shapeName = "plane";
+
+		std::string key =
+			std::format("{}|{:.9g}|{:.9g}|{:.9g}", shapeName, primitive.Size.x, primitive.Size.y, primitive.Size.z);
+		if (material != nullptr)
+			key += "\n" + MaterialKey(*material);
+
+		const auto found = m_Shapes.find(key);
+		if (found != m_Shapes.end())
+			return &found->second;
+
+		Mesh mesh = CreatePrimitiveMesh(primitive);
+		if (material != nullptr)
+			ApplyMaterial(mesh, *material);
+		const auto stored = m_Shapes.insert_or_assign(key, std::move(mesh));
+		return &stored.first->second;
 	}
 
 } // namespace Tension

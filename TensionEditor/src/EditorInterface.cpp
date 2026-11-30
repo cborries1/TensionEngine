@@ -489,8 +489,14 @@ namespace Tension::Editor
 		if (ImGui::BeginMenu("Entity"))
 		{
 			const bool editing = !session.IsPlaying();
-			if (ImGui::MenuItem("Create", nullptr, false, editing))
+			if (ImGui::MenuItem("Create Empty", nullptr, false, editing))
 				session.CreateEntity("Entity");
+			if (ImGui::MenuItem("Cube", nullptr, false, editing))
+				session.CreateShape(PrimitiveShape::Cube);
+			if (ImGui::MenuItem("Sphere", nullptr, false, editing))
+				session.CreateShape(PrimitiveShape::Sphere);
+			if (ImGui::MenuItem("Plane", nullptr, false, editing))
+				session.CreateShape(PrimitiveShape::Plane);
 			if (ImGui::MenuItem("Duplicate", nullptr, false,
 								editing && session.GetScene().IsAlive(session.GetSelection())))
 				session.DuplicateSelection();
@@ -519,6 +525,9 @@ namespace Tension::Editor
 		ImGui::BeginDisabled(session.IsPlaying());
 		if (ImGui::Button("Create"))
 			session.CreateEntity("Entity");
+		ImGui::SameLine();
+		if (ImGui::Button("Cube"))
+			session.CreateShape(PrimitiveShape::Cube);
 		ImGui::SameLine();
 		if (ImGui::Button("Duplicate"))
 			session.DuplicateSelection();
@@ -659,6 +668,31 @@ namespace Tension::Editor
 				Vector3(glm::radians(degrees[0]), glm::radians(degrees[1]), glm::radians(degrees[2])));
 		}
 		DragVector("Scale", scene.GetScale(entity), [&session](Vector3 value) { session.SetScale(value); });
+
+		ImGui::Separator();
+		if (PrimitiveComponent* primitive = scene.TryGetComponent<PrimitiveComponent>(entity))
+		{
+			const char* shapes[] = {"Cube", "Sphere", "Plane"};
+			int shape = static_cast<int>(primitive->Shape);
+			if (ImGui::Combo("Shape", &shape, shapes, 3))
+			{
+				PrimitiveComponent updated = *primitive;
+				updated.Shape = static_cast<PrimitiveShape>(shape);
+				session.SetPrimitive(updated);
+			}
+			DragVector("Size", primitive->Size,
+					   [&session, primitive](Vector3 value)
+					   {
+						   PrimitiveComponent updated = *primitive;
+						   updated.Size = value;
+						   session.SetPrimitive(updated);
+					   });
+		}
+		else if (ImGui::Button("Add Cube"))
+		{
+			PrimitiveComponent created;
+			session.SetPrimitive(created);
+		}
 
 		ImGui::Separator();
 		if (EditedText("Mesh", m_MeshPath, false))

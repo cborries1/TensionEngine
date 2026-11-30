@@ -154,6 +154,23 @@ namespace Tension::Editor
 					  const std::filesystem::path& baseDirectory)
 		{
 			const std::string& command = tokens[0];
+			if (command == "create-shape")
+			{
+				if (tokens.size() != 2)
+					return Failed("create-shape expects cube, sphere, or plane");
+				PrimitiveShape shape = PrimitiveShape::Cube;
+				if (tokens[1] == "sphere")
+					shape = PrimitiveShape::Sphere;
+				else if (tokens[1] == "plane")
+					shape = PrimitiveShape::Plane;
+				else if (tokens[1] != "cube")
+					return Failed("create-shape expects cube, sphere, or plane");
+				const Entity entity = session.CreateShape(shape);
+				if (!entity)
+					return Failed(session.GetLastError());
+				return Done("ok " + Quote(session.GetScene().GetTag(entity)));
+			}
+
 			if (command == "create")
 			{
 				if (tokens.size() > 2)

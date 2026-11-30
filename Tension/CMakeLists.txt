@@ -30,6 +30,7 @@ add_library(Tension STATIC
 	src/Tension/Renderer/StbImage.cpp
 	src/Tension/Renderer/Texture.cpp
 	src/Tension/Renderer/Mesh.cpp
+	src/Tension/Renderer/PrimitiveMesh.cpp
 	src/Tension/Renderer/Cgltf.cpp
 	src/Tension/Renderer/GltfImporter.cpp
 	src/Tension/Renderer/Sampling.cpp

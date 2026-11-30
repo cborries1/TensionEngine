@@ -35,6 +35,8 @@ namespace Tension
 			CapsuleColliderComponent Capsule{};
 			bool HasMesh = false;
 			MeshComponent Mesh{};
+			bool HasPrimitive = false;
+			PrimitiveComponent Primitive{};
 			bool HasMaterial = false;
 			MaterialComponent Material{};
 			bool HasScript = false;
@@ -335,6 +337,36 @@ namespace Tension
 				return true;
 			}
 
+			if (keyword == "primitive")
+			{
+				if (tokens.size() != 5)
+				{
+					error = "primitive expects a shape and three sizes";
+					return false;
+				}
+				if (tokens[1] == "cube")
+					entity.Primitive.Shape = PrimitiveShape::Cube;
+				else if (tokens[1] == "sphere")
+					entity.Primitive.Shape = PrimitiveShape::Sphere;
+				else if (tokens[1] == "plane")
+					entity.Primitive.Shape = PrimitiveShape::Plane;
+				else
+				{
+					error = "primitive shape is unknown";
+					return false;
+				}
+				float values[3] = {};
+				if (!ParseFloat(tokens[2], values[0]) || !ParseFloat(tokens[3], values[1]) ||
+					!ParseFloat(tokens[4], values[2]))
+				{
+					error = "primitive size is not a number";
+					return false;
+				}
+				entity.Primitive.Size = Vector3(values[0], values[1], values[2]);
+				entity.HasPrimitive = true;
+				return true;
+			}
+
 			if (keyword == "mesh")
 			{
 				if (tokens.size() != 2)
@@ -581,6 +613,8 @@ namespace Tension
 
 				if (parsedEntity.HasMesh)
 					scene.AddComponent(entity, parsedEntity.Mesh);
+				if (parsedEntity.HasPrimitive)
+					scene.AddComponent(entity, parsedEntity.Primitive);
 				if (parsedEntity.HasMaterial)
 					scene.AddComponent(entity, parsedEntity.Material);
 				if (parsedEntity.HasScript)
@@ -704,6 +738,24 @@ namespace Tension
 				body += capsule->IsTrigger ? " 1\n" : " 0\n";
 			}
 
+			if (const PrimitiveComponent* primitive = scene.TryGetComponent<PrimitiveComponent>(entity))
+			{
+				if (!RequireFinite(primitive->Size, "Primitive size", error))
+				{
+					result.Error = error;
+					return result;
+				}
+				const char* shapeName = "cube";
+				if (primitive->Shape == PrimitiveShape::Sphere)
+					shapeName = "sphere";
+				else if (primitive->Shape == PrimitiveShape::Plane)
+					shapeName = "plane";
+				body += "primitive ";
+				body += shapeName;
+				body += " ";
+				body += FormatVector(primitive->Size);
+				body += "\n";
+			}
 			if (const MeshComponent* mesh = scene.TryGetComponent<MeshComponent>(entity))
 			{
 				if (!mesh->AssetPath.empty())
