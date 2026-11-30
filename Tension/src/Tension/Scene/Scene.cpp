@@ -4,6 +4,7 @@
 #include "Tension/Core/Log.h"
 
 #include <algorithm>
+#include <cmath>
 #include <deque>
 #include <optional>
 #include <type_traits>
@@ -433,6 +434,25 @@ namespace Tension
 		return record->Children;
 	}
 
+	std::vector<Entity> Scene::CollectDescendants(Entity entity) const
+	{
+		std::vector<Entity> descendants;
+		std::vector<Entity> pending = GetChildren(entity);
+		while (!pending.empty())
+		{
+			const Entity current = pending.back();
+			pending.pop_back();
+			if (!IsAlive(current))
+				continue;
+
+			descendants.push_back(current);
+			const std::vector<Entity> children = GetChildren(current);
+			pending.insert(pending.end(), children.begin(), children.end());
+		}
+
+		return descendants;
+	}
+
 	void Scene::MoveWithChildren(Entity entity, Vector3 translation)
 	{
 		if (!IsAlive(entity))
@@ -443,16 +463,84 @@ namespace Tension
 		if (glm::length(delta) <= 1.0e-8f)
 			return;
 
-		std::vector<Entity> pending = GetChildren(entity);
-		while (!pending.empty())
+		for (const Entity descendant : CollectDescendants(entity))
+			SetTranslation(descendant, GetTranslation(descendant) + delta);
+	}
+
+	void Scene::RotateWithChildren(Entity entity, Quaternion rotation)
+	{
+		TransformComponent* transform = TryGetComponent<TransformComponent>(entity);
+		if (transform == nullptr)
+			return;
+
+		if (glm::length(rotation) <= 1.0e-6f)
+			return;
+		rotation = glm::normalize(rotation);
+		if (!std::isfinite(rotation.w) || !std::isfinite(rotation.x) || !std::isfinite(rotation.y) ||
+			!std::isfinite(rotation.z))
+			return;
+
+		const Quaternion previous = glm::length(transform->Rotation) <= 1.0e-6f ? Quaternion(1.0f, 0.0f, 0.0f, 0.0f)
+																				: glm::normalize(transform->Rotation);
+		const Vector3 origin = transform->Translation;
+		const Quaternion delta = glm::normalize(rotation * glm::inverse(previous));
+		transform->Rotation = rotation;
+		RefreshEntity(entity);
+		if (!std::isfinite(glm::angle(delta)) || glm::angle(delta) <= 1.0e-5f)
+			return;
+
+		for (const Entity descendant : CollectDescendants(entity))
 		{
-			const Entity current = pending.back();
-			pending.pop_back();
-			if (!IsAlive(current))
+			TransformComponent* child = TryGetComponent<TransformComponent>(descendant);
+			if (child == nullptr)
 				continue;
-			SetTranslation(current, GetTranslation(current) + delta);
-			const std::vector<Entity> children = GetChildren(current);
-			pending.insert(pending.end(), children.begin(), children.end());
+
+			child->Translation = origin + (delta * (child->Translation - origin));
+			child->Rotation = glm::normalize(delta * child->Rotation);
+			RefreshEntity(descendant);
+		}
+	}
+
+	void Scene::ScaleWithChildren(Entity entity, Vector3 scale)
+	{
+		TransformComponent* transform = TryGetComponent<TransformComponent>(entity);
+		if (transform == nullptr)
+			return;
+		if (!std::isfinite(scale.x) || !std::isfinite(scale.y) || !std::isfinite(scale.z))
+			return;
+
+		const Vector3 previous = transform->Scale;
+		const Vector3 origin = transform->Translation;
+		const Quaternion rotation = glm::length(transform->Rotation) <= 1.0e-6f ? Quaternion(1.0f, 0.0f, 0.0f, 0.0f)
+																				: glm::normalize(transform->Rotation);
+		const float previousAxis[3] = {previous.x, previous.y, previous.z};
+		const float scaleAxis[3] = {scale.x, scale.y, scale.z};
+		float ratioAxis[3] = {1.0f, 1.0f, 1.0f};
+		for (int axis = 0; axis < 3; ++axis)
+		{
+			if (std::abs(previousAxis[axis]) <= 1.0e-6f)
+				continue;
+			ratioAxis[axis] = scaleAxis[axis] / previousAxis[axis];
+		}
+		const Vector3 ratio(ratioAxis[0], ratioAxis[1], ratioAxis[2]);
+
+		transform->Scale = scale;
+		RefreshEntity(entity);
+		const bool unchanged = std::abs(ratio.x - 1.0f) <= 1.0e-5f && std::abs(ratio.y - 1.0f) <= 1.0e-5f &&
+							   std::abs(ratio.z - 1.0f) <= 1.0e-5f;
+		if (unchanged)
+			return;
+
+		for (const Entity descendant : CollectDescendants(entity))
+		{
+			TransformComponent* child = TryGetComponent<TransformComponent>(descendant);
+			if (child == nullptr)
+				continue;
+
+			const Vector3 local = glm::inverse(rotation) * (child->Translation - origin);
+			child->Translation = origin + (rotation * Vector3(local.x * ratio.x, local.y * ratio.y, local.z * ratio.z));
+			child->Scale = Vector3(child->Scale.x * ratio.x, child->Scale.y * ratio.y, child->Scale.z * ratio.z);
+			RefreshEntity(descendant);
 		}
 	}
 

@@ -17,6 +17,15 @@ namespace Tension
 namespace Tension::Editor
 {
 
+	enum class AssetKind
+	{
+		Directory,
+		Scene,
+		Mesh,
+		Script,
+		File
+	};
+
 	// Tonemapped Vulkan image for the viewport. Null means the CPU picture is used.
 	struct ViewportImage
 	{
@@ -52,10 +61,20 @@ namespace Tension::Editor
 			ExportGame
 		};
 
+		// Text the inspector keeps while that widget is being edited.
+		// A field refreshes from the scene when the selection changes or the widget is idle.
+		struct EditedField
+		{
+			std::string Value;
+			bool Active = false;
+			bool WasActive = false;
+			bool Drawn = false;
+		};
+
 		struct BrowserEntry
 		{
 			std::string Name;
-			bool Directory = false;
+			AssetKind Kind = AssetKind::File;
 		};
 
 		void DrawDock(EditorSession& session);
@@ -72,6 +91,10 @@ namespace Tension::Editor
 		void OpenAsset(EditorSession& session, const std::filesystem::path& path);
 		void ApplyShortcuts(EditorSession& session);
 		void SyncFields(const EditorSession& session);
+		void BeginFields();
+		void EndFields();
+		void Note(EditedField& field);
+		void ApplyAsset(EditorSession& session, const std::filesystem::path& path, bool place);
 		void OpenPrompt(FilePrompt prompt, const EditorSession& session);
 		void SetBrowser(const std::filesystem::path& directory);
 		void RequestNew(EditorSession& session);
@@ -84,10 +107,11 @@ namespace Tension::Editor
 		std::string m_RuntimePath;
 		std::string m_PromptError;
 		Entity m_FieldEntity{};
-		std::string m_Tag;
-		std::string m_MeshPath;
-		std::string m_ScriptName;
-		std::string m_Script;
+		EditedField m_Tag;
+		EditedField m_MeshPath;
+		EditedField m_ScriptName;
+		EditedField m_Script;
+		std::string m_AssetFilter;
 		bool m_Dragging = false;
 		bool m_DockBuilt = false;
 		const ViewportImage* m_VulkanImage = nullptr;

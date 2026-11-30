@@ -11,9 +11,11 @@
 #include <imgui_stdlib.h>
 
 #include <algorithm>
+#include <cctype>
 #include <cmath>
 #include <cstdint>
 #include <cstring>
+#include <optional>
 
 namespace Tension::Editor
 {
@@ -305,6 +307,62 @@ namespace Tension::Editor
 			return ImGui::GetFrameHeight() + ImGui::GetStyle().WindowPadding.y * 2.0f;
 		}
 
+		AssetKind KindFor(const std::filesystem::path& path, bool directory)
+		{
+			if (directory)
+				return AssetKind::Directory;
+
+			const std::string extension = path.extension().string();
+			if (extension == ".tscene")
+				return AssetKind::Scene;
+			if (extension == ".gltf" || extension == ".glb")
+				return AssetKind::Mesh;
+			if (extension == ".lua")
+				return AssetKind::Script;
+			return AssetKind::File;
+		}
+
+		bool NameMatches(const std::string& name, const std::string& filter)
+		{
+			if (filter.empty())
+				return true;
+
+			std::string lowerName = name;
+			std::string lowerFilter = filter;
+			const auto lower = [](std::string& text)
+			{
+				for (char& character : text)
+					character = static_cast<char>(std::tolower(static_cast<unsigned char>(character)));
+			};
+			lower(lowerName);
+			lower(lowerFilter);
+			return lowerName.find(lowerFilter) != std::string::npos;
+		}
+
+		std::optional<std::filesystem::path> AcceptAssetPayload()
+		{
+			const ImGuiPayload* payload = ImGui::AcceptDragDropPayload("TENSION_ASSET");
+			if (payload == nullptr || payload->Data == nullptr || payload->DataSize <= 1)
+				return std::nullopt;
+			return std::filesystem::path(static_cast<const char*>(payload->Data));
+		}
+
+		void RasterSize(int width, int height, int& rasterWidth, int& rasterHeight)
+		{
+			constexpr int maximumEdge = 480;
+			const int edge = std::max(width, height);
+			if (edge <= maximumEdge)
+			{
+				rasterWidth = std::max(1, width);
+				rasterHeight = std::max(1, height);
+				return;
+			}
+
+			const float scale = static_cast<float>(maximumEdge) / static_cast<float>(edge);
+			rasterWidth = std::max(1, static_cast<int>(std::lround(static_cast<float>(width) * scale)));
+			rasterHeight = std::max(1, static_cast<int>(std::lround(static_cast<float>(height) * scale)));
+		}
+
 	} // namespace
 
 	EditorInterface::EditorInterface()
@@ -367,15 +425,17 @@ namespace Tension::Editor
 
 			BrowserEntry item;
 			item.Name = name;
-			item.Directory = entry->is_directory(error);
+			item.Kind = KindFor(entry->path(), entry->is_directory(error));
 			m_BrowserEntries.push_back(std::move(item));
 		}
 
 		std::sort(m_BrowserEntries.begin(), m_BrowserEntries.end(),
 				  [](const BrowserEntry& left, const BrowserEntry& right)
 				  {
-					  if (left.Directory != right.Directory)
-						  return left.Directory;
+					  const bool leftDirectory = left.Kind == AssetKind::Directory;
+					  const bool rightDirectory = right.Kind == AssetKind::Directory;
+					  if (leftDirectory != rightDirectory)
+						  return leftDirectory;
 					  return left.Name < right.Name;
 				  });
 	}
@@ -422,28 +482,71 @@ namespace Tension::Editor
 			m_PromptError = session.GetLastError();
 	}
 
+	void EditorInterface::BeginFields()
+	{
+		const auto begin = [](EditedField& field)
+		{
+			field.WasActive = field.Active;
+			field.Active = false;
+			field.Drawn = false;
+		};
+		begin(m_Tag);
+		begin(m_MeshPath);
+		begin(m_ScriptName);
+		begin(m_Script);
+	}
+
+	void EditorInterface::EndFields()
+	{
+		const auto end = [](EditedField& field)
+		{
+			if (!field.Drawn)
+				field.Active = false;
+		};
+		end(m_Tag);
+		end(m_MeshPath);
+		end(m_ScriptName);
+		end(m_Script);
+	}
+
+	void EditorInterface::Note(EditedField& field)
+	{
+		field.Active = field.Active || ImGui::IsItemActive();
+		field.Drawn = true;
+	}
+
 	void EditorInterface::SyncFields(const EditorSession& session)
 	{
 		const Entity entity = session.GetSelection();
-		if (entity == m_FieldEntity)
-			return;
-
+		const bool same = entity == m_FieldEntity;
 		m_FieldEntity = entity;
-		m_Tag.clear();
-		m_MeshPath.clear();
-		m_ScriptName.clear();
-		m_Script.clear();
-		if (!session.GetScene().IsAlive(entity))
-			return;
 
-		m_Tag = session.GetScene().GetTag(entity);
-		if (const MeshComponent* mesh = session.GetScene().TryGetComponent<MeshComponent>(entity))
-			m_MeshPath = mesh->AssetPath;
-		if (const ScriptComponent* script = session.GetScene().TryGetComponent<ScriptComponent>(entity))
+		const Scene& scene = session.GetScene();
+		std::string tag;
+		std::string mesh;
+		std::string scriptName;
+		std::string script;
+		if (scene.IsAlive(entity))
 		{
-			m_ScriptName = script->Name;
-			m_Script = script->Source;
+			tag = scene.GetTag(entity);
+			if (const MeshComponent* component = scene.TryGetComponent<MeshComponent>(entity))
+				mesh = component->AssetPath;
+			if (const ScriptComponent* component = scene.TryGetComponent<ScriptComponent>(entity))
+			{
+				scriptName = component->Name;
+				script = component->Source;
+			}
 		}
+
+		auto assign = [same](EditedField& field, std::string value)
+		{
+			if (!same || !field.WasActive)
+				field.Value = std::move(value);
+		};
+		assign(m_Tag, std::move(tag));
+		assign(m_MeshPath, std::move(mesh));
+		assign(m_ScriptName, std::move(scriptName));
+		assign(m_Script, std::move(script));
 	}
 
 	void EditorInterface::DrawMenus(EditorSession& session)
@@ -546,9 +649,11 @@ namespace Tension::Editor
 
 		if (!session.IsPlaying() && scene.IsAlive(session.GetSelection()) && !scene.IsPrefab(session.GetSelection()))
 		{
-			if (ImGui::InputText("Name", &m_Tag, ImGuiInputTextFlags_EnterReturnsTrue) ||
+			SyncFields(session);
+			if (ImGui::InputText("Name", &m_Tag.Value, ImGuiInputTextFlags_EnterReturnsTrue) ||
 				ImGui::IsItemDeactivatedAfterEdit())
-				session.SetTag(m_Tag);
+				session.SetTag(m_Tag.Value);
+			Note(m_Tag);
 		}
 
 		ImGui::End();
@@ -588,6 +693,11 @@ namespace Tension::Editor
 				if (payload->DataSize == sizeof(Entity))
 					std::memcpy(&dropped, payload->Data, sizeof(Entity));
 				session.SetParent(dropped, entity);
+			}
+			if (const std::optional<std::filesystem::path> path = AcceptAssetPayload())
+			{
+				session.Select(entity);
+				ApplyAsset(session, *path, false);
 			}
 			ImGui::EndDragDropTarget();
 		}
@@ -651,13 +761,17 @@ namespace Tension::Editor
 		session.SetViewportSize(static_cast<std::uint32_t>(pictureWidth), static_cast<std::uint32_t>(pictureHeight));
 		std::string worldError;
 		const RenderWorld world = session.BuildRenderWorld(worldError);
-		m_Picture.resize(static_cast<std::size_t>(pictureWidth) * static_cast<std::size_t>(pictureHeight) * 4);
-		m_PictureTexture.Rgba = m_Picture.data();
-		m_PictureTexture.Width = static_cast<std::uint32_t>(pictureWidth);
-		m_PictureTexture.Height = static_cast<std::uint32_t>(pictureHeight);
 		const bool vulkan = m_VulkanImage != nullptr && m_VulkanImage->Rgba != nullptr &&
-							m_VulkanImage->Width == m_PictureTexture.Width &&
-							m_VulkanImage->Height == m_PictureTexture.Height;
+							m_VulkanImage->Width == static_cast<std::uint32_t>(pictureWidth) &&
+							m_VulkanImage->Height == static_cast<std::uint32_t>(pictureHeight);
+		int rasterWidth = pictureWidth;
+		int rasterHeight = pictureHeight;
+		if (!vulkan)
+			RasterSize(pictureWidth, pictureHeight, rasterWidth, rasterHeight);
+		m_Picture.resize(static_cast<std::size_t>(rasterWidth) * static_cast<std::size_t>(rasterHeight) * 4);
+		m_PictureTexture.Rgba = m_Picture.data();
+		m_PictureTexture.Width = static_cast<std::uint32_t>(rasterWidth);
+		m_PictureTexture.Height = static_cast<std::uint32_t>(rasterHeight);
 		const Bounds selection = session.SelectionBounds();
 		if (vulkan)
 		{
@@ -675,6 +789,12 @@ namespace Tension::Editor
 			ImGui::TextUnformatted("Playing. Scripts and physics are running. Stop restores the edited scene.");
 		ImGui::Image(ToTextureId(&m_PictureTexture),
 					 ImVec2(static_cast<float>(pictureWidth), static_cast<float>(pictureHeight)));
+		if (!session.IsPlaying() && ImGui::BeginDragDropTarget())
+		{
+			if (const std::optional<std::filesystem::path> path = AcceptAssetPayload())
+				ApplyAsset(session, *path, true);
+			ImGui::EndDragDropTarget();
+		}
 		if (!worldError.empty())
 			ImGui::TextUnformatted(worldError.c_str());
 
@@ -683,8 +803,8 @@ namespace Tension::Editor
 
 	void EditorInterface::DrawInspector(EditorSession& session)
 	{
-		SyncFields(session);
 		ImGui::Begin("Inspector", nullptr, PanelFlags());
+		SyncFields(session);
 
 		Scene& scene = session.GetScene();
 		ImGui::BeginDisabled(session.IsPlaying());
@@ -701,8 +821,9 @@ namespace Tension::Editor
 		}
 
 		ImGui::Separator();
-		if (EditedText("Name", m_Tag, false))
-			session.SetTag(m_Tag);
+		if (EditedText("Name", m_Tag.Value, false))
+			session.SetTag(m_Tag.Value);
+		Note(m_Tag);
 
 		const Entity parent = scene.GetParent(entity);
 		const std::string parentLabel = parent.IsValid() ? scene.GetTag(parent) : "None";
@@ -761,13 +882,11 @@ namespace Tension::Editor
 		}
 
 		ImGui::Separator();
-		if (EditedText("Mesh", m_MeshPath, false))
-			session.SetMesh(m_MeshPath);
+		if (EditedText("Mesh", m_MeshPath.Value, false))
+			session.SetMesh(m_MeshPath.Value);
+		Note(m_MeshPath);
 		if (scene.HasComponent<MeshComponent>(entity) && ImGui::Button("Remove Mesh"))
-		{
 			session.RemoveMesh();
-			m_MeshPath.clear();
-		}
 
 		MaterialComponent material;
 		if (const MaterialComponent* existing = scene.TryGetComponent<MaterialComponent>(entity))
@@ -851,6 +970,13 @@ namespace Tension::Editor
 				updated.Radius = radius;
 				session.SetSphereCollider(updated);
 			}
+			DragVector("Sphere Offset", sphere->Offset,
+					   [&session, sphere](Vector3 value)
+					   {
+						   SphereColliderComponent updated = *sphere;
+						   updated.Offset = value;
+						   session.SetSphereCollider(updated);
+					   });
 		}
 		else if (ImGui::Button("Add Sphere Collider"))
 			session.SetSphereCollider({});
@@ -871,6 +997,13 @@ namespace Tension::Editor
 				updated.Height = height;
 				session.SetCapsuleCollider(updated);
 			}
+			DragVector("Capsule Offset", capsule->Offset,
+					   [&session, capsule](Vector3 value)
+					   {
+						   CapsuleColliderComponent updated = *capsule;
+						   updated.Offset = value;
+						   session.SetCapsuleCollider(updated);
+					   });
 		}
 		else if (ImGui::Button("Add Capsule Collider"))
 			session.SetCapsuleCollider({});
@@ -912,24 +1045,22 @@ namespace Tension::Editor
 		}
 
 		ImGui::Separator();
-		if (EditedText("Script Name", m_ScriptName, false) && scene.HasComponent<ScriptComponent>(entity))
-			session.SetScriptName(m_ScriptName);
+		if (EditedText("Script Name", m_ScriptName.Value, false) && scene.HasComponent<ScriptComponent>(entity))
+			session.SetScriptName(m_ScriptName.Value);
+		Note(m_ScriptName);
 		ImGui::TextUnformatted("Script");
-		ImGui::InputTextMultiline("##ScriptSource", &m_Script, ImVec2(-1.0f, 180.0f));
+		ImGui::InputTextMultiline("##ScriptSource", &m_Script.Value, ImVec2(-1.0f, 180.0f));
+		Note(m_Script);
 		if (ImGui::Button("Apply Script"))
 		{
-			if (m_Script.empty())
+			if (m_Script.Value.empty())
 				session.RemoveScript();
-			else if (session.SetScript(m_Script))
-				session.SetScriptName(m_ScriptName);
+			else if (session.SetScript(m_Script.Value))
+				session.SetScriptName(m_ScriptName.Value);
 		}
 		ImGui::SameLine();
 		if (scene.HasComponent<ScriptComponent>(entity) && ImGui::Button("Remove Script"))
-		{
 			session.RemoveScript();
-			m_Script.clear();
-			m_ScriptName.clear();
-		}
 
 		ImGui::EndDisabled();
 		ImGui::End();
@@ -1016,12 +1147,12 @@ namespace Tension::Editor
 		ImGui::BeginChild("Entries", ImVec2(0.0f, 240.0f), ImGuiChildFlags_Border);
 		for (const BrowserEntry& entry : m_BrowserEntries)
 		{
-			const std::string label = entry.Directory ? entry.Name + "/" : entry.Name;
+			const std::string label = entry.Kind == AssetKind::Directory ? entry.Name + "/" : entry.Name;
 			if (!ImGui::Selectable(label.c_str()))
 				continue;
 
 			const std::filesystem::path path = m_BrowserDirectory / entry.Name;
-			if (entry.Directory)
+			if (entry.Kind == AssetKind::Directory)
 				SetBrowser(path);
 			else
 				m_FileName = entry.Name;
@@ -1118,17 +1249,78 @@ namespace Tension::Editor
 
 			BrowserEntry item;
 			item.Name = name;
-			item.Directory = entry->is_directory(error);
+			item.Kind = KindFor(entry->path(), entry->is_directory(error));
 			m_AssetEntries.push_back(std::move(item));
 		}
 
 		std::sort(m_AssetEntries.begin(), m_AssetEntries.end(),
 				  [](const BrowserEntry& left, const BrowserEntry& right)
 				  {
-					  if (left.Directory != right.Directory)
-						  return left.Directory;
+					  const bool leftDirectory = left.Kind == AssetKind::Directory;
+					  const bool rightDirectory = right.Kind == AssetKind::Directory;
+					  if (leftDirectory != rightDirectory)
+						  return leftDirectory;
 					  return left.Name < right.Name;
 				  });
+	}
+
+	void EditorInterface::ApplyAsset(EditorSession& session, const std::filesystem::path& path, bool place)
+	{
+		const AssetKind kind = KindFor(path, false);
+		if (kind == AssetKind::Scene)
+		{
+			OpenAsset(session, path);
+			return;
+		}
+
+		if (kind == AssetKind::Mesh)
+		{
+			if (place)
+			{
+				if (!session.PlaceMesh(path))
+					m_AssetMessage = session.GetLastError();
+				else
+					m_AssetMessage.clear();
+				return;
+			}
+
+			if (!session.GetScene().IsAlive(session.GetSelection()))
+			{
+				m_AssetMessage = "Select an entity before assigning a mesh";
+				return;
+			}
+			std::error_code error;
+			std::filesystem::path relative = std::filesystem::relative(path, session.GetAssetRoot(), error);
+			if (error)
+				relative = path;
+			if (!session.SetMesh(relative.generic_string()))
+				m_AssetMessage = session.GetLastError();
+			else
+				m_AssetMessage.clear();
+			return;
+		}
+
+		if (kind == AssetKind::Script)
+		{
+			if (place)
+			{
+				if (!session.PlaceScript(path))
+					m_AssetMessage = session.GetLastError();
+				else
+					m_AssetMessage.clear();
+				return;
+			}
+
+			if (!session.GetScene().IsAlive(session.GetSelection()))
+			{
+				m_AssetMessage = "Select an entity before assigning a script";
+				return;
+			}
+			if (!session.SetScriptFile(path))
+				m_AssetMessage = session.GetLastError();
+			else
+				m_AssetMessage.clear();
+		}
 	}
 
 	void EditorInterface::OpenAsset(EditorSession& session, const std::filesystem::path& path)
@@ -1187,6 +1379,9 @@ namespace Tension::Editor
 		if (ImGui::Button("Up"))
 			RefreshAssets(m_AssetDirectory.parent_path());
 		ImGui::SameLine();
+		ImGui::SetNextItemWidth(160.0f);
+		ImGui::InputTextWithHint("##AssetFilter", "Filter", &m_AssetFilter);
+		ImGui::SameLine();
 		ImGui::TextUnformatted(m_AssetDirectory.string().c_str());
 		if (!m_AssetMessage.empty())
 			ImGui::TextColored(ImVec4(1.0f, 0.45f, 0.35f, 1.0f), "%s", m_AssetMessage.c_str());
@@ -1199,24 +1394,68 @@ namespace Tension::Editor
 			m_PendingOpen.clear();
 		}
 
+		const BrowserEntry* chosen = nullptr;
+		for (const BrowserEntry& entry : m_AssetEntries)
+		{
+			if (entry.Kind != AssetKind::Directory && entry.Name == m_AssetSelection)
+				chosen = &entry;
+		}
+		const std::filesystem::path chosenPath =
+			chosen != nullptr ? m_AssetDirectory / chosen->Name : std::filesystem::path{};
+		const bool meshOrScript =
+			chosen != nullptr && (chosen->Kind == AssetKind::Mesh || chosen->Kind == AssetKind::Script);
+		ImGui::BeginDisabled(session.IsPlaying() || !meshOrScript);
+		if (ImGui::Button("Place"))
+			ApplyAsset(session, chosenPath, true);
+		ImGui::SameLine();
+		if (ImGui::Button("Assign"))
+			ApplyAsset(session, chosenPath, false);
+		ImGui::EndDisabled();
+
 		ImGui::BeginChild("AssetEntries", ImVec2(0.0f, 0.0f), ImGuiChildFlags_Border);
 		for (const BrowserEntry& entry : m_AssetEntries)
 		{
-			const std::string label = entry.Directory ? entry.Name + "/" : entry.Name;
-			const bool selected = !entry.Directory && entry.Name == m_AssetSelection;
-			if (!ImGui::Selectable(label.c_str(), selected, ImGuiSelectableFlags_AllowDoubleClick))
+			if (entry.Kind != AssetKind::Directory && !NameMatches(entry.Name, m_AssetFilter))
 				continue;
 
+			std::string label = entry.Name;
+			if (entry.Kind == AssetKind::Directory)
+				label += "/";
+			else if (entry.Kind == AssetKind::Scene)
+				label += "  scene";
+			else if (entry.Kind == AssetKind::Mesh)
+				label += "  mesh";
+			else if (entry.Kind == AssetKind::Script)
+				label += "  script";
+
+			const bool selected = entry.Kind != AssetKind::Directory && entry.Name == m_AssetSelection;
+			const bool clicked = ImGui::Selectable(label.c_str(), selected, ImGuiSelectableFlags_AllowDoubleClick);
 			const std::filesystem::path path = m_AssetDirectory / entry.Name;
-			if (entry.Directory)
+			if (entry.Kind != AssetKind::Directory && !session.IsPlaying() && ImGui::BeginDragDropSource())
 			{
+				const std::string text = path.string();
+				ImGui::SetDragDropPayload("TENSION_ASSET", text.c_str(), text.size() + 1);
+				ImGui::TextUnformatted(label.c_str());
+				ImGui::EndDragDropSource();
+			}
+			if (!clicked)
+				continue;
+
+			if (entry.Kind == AssetKind::Directory)
+			{
+				m_AssetFilter.clear();
 				RefreshAssets(path);
 				break;
 			}
 
 			m_AssetSelection = entry.Name;
 			if (ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left))
-				OpenAsset(session, path);
+			{
+				if (entry.Kind == AssetKind::Scene)
+					OpenAsset(session, path);
+				else if (!session.IsPlaying())
+					ApplyAsset(session, path, true);
+			}
 		}
 		ImGui::EndChild();
 		ImGui::End();
@@ -1298,6 +1537,7 @@ namespace Tension::Editor
 		if (ImGui::IsMouseClicked(ImGuiMouseButton_Left))
 			session.BeginCoalesce();
 
+		BeginFields();
 		DrawMenus(session);
 		DrawDock(session);
 		DrawHierarchy(session);
@@ -1308,6 +1548,7 @@ namespace Tension::Editor
 		DrawStatus(session, deviceStatus);
 		DrawPrompt(session);
 		ApplyShortcuts(session);
+		EndFields();
 
 		if (ImGui::IsMouseReleased(ImGuiMouseButton_Left))
 			session.EndCoalesce();

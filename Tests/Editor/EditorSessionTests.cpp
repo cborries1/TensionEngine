@@ -323,6 +323,78 @@ TEST_CASE("A coalesced edit is one undo step")
 	CHECK(session.GetScene().GetEntityCount() == 1);
 }
 
+TEST_CASE("Placing a mesh or script is one undo step")
+{
+	const std::filesystem::path directory = std::filesystem::temp_directory_path() / "tension-place-asset";
+	WriteTriangle(directory);
+	{
+		std::ofstream script(directory / "move.lua");
+		script << "function OnUpdate(dt)\nend\n";
+	}
+
+	Tension::Editor::EditorSession session;
+	session.SetAssetRoot(directory);
+	const Tension::Entity placed = session.PlaceMesh(directory / "triangle.gltf");
+	REQUIRE(placed);
+	CHECK(session.GetSelection() == placed);
+	const Tension::MeshComponent* mesh = session.GetScene().TryGetComponent<Tension::MeshComponent>(placed);
+	REQUIRE(mesh != nullptr);
+	CHECK(mesh->AssetPath == "triangle.gltf");
+	CHECK(session.GetScene().GetTranslation(placed) == session.GetViewport().GetPivot());
+	CHECK(session.Undo());
+	CHECK(session.GetScene().GetEntityCount() == 0);
+
+	const Tension::Editor::CommandResult command =
+		Tension::Editor::ExecuteCommands(session, "place-mesh triangle.gltf\nplace-script move.lua\n", directory);
+	CHECK(command.Ok);
+	const Tension::Entity meshEntity = session.GetScene().FindEntity("triangle");
+	const Tension::Entity scriptEntity = session.GetScene().FindEntity("move");
+	REQUIRE(meshEntity);
+	REQUIRE(scriptEntity);
+	const Tension::ScriptComponent* script = session.GetScene().TryGetComponent<Tension::ScriptComponent>(scriptEntity);
+	REQUIRE(script != nullptr);
+	CHECK(script->Name == "move");
+	CHECK(script->Source.find("OnUpdate") != std::string::npos);
+	CHECK(session.Undo());
+	CHECK_FALSE(session.GetScene().FindEntity("move"));
+	CHECK(session.GetScene().FindEntity("triangle"));
+	CHECK(session.Undo());
+	CHECK(session.GetScene().GetEntityCount() == 0);
+}
+
+TEST_CASE("Editor rotation and scale keep children and undo together")
+{
+	Tension::Editor::EditorSession session;
+	const Tension::Entity root = session.CreateEntity("Root");
+	REQUIRE(root);
+	CHECK(session.SetTranslation({0.0f, 0.0f, 0.0f}));
+	const Tension::Entity child = session.CreateEntity("Child");
+	REQUIRE(child);
+	CHECK(session.SetTranslation({2.0f, 0.0f, 0.0f}));
+	CHECK(session.Select(root));
+	CHECK(session.SetParent(child, root));
+	CHECK(session.SetRotationEuler({0.0f, Tension::Pi * 0.5f, 0.0f}));
+	const Tension::TransformComponent* rotated = session.GetScene().TryGetComponent<Tension::TransformComponent>(root);
+	REQUIRE(rotated != nullptr);
+	const Tension::Vector3 expected = rotated->Rotation * Tension::Vector3(2.0f, 0.0f, 0.0f);
+	CHECK(glm::length(session.GetScene().GetTranslation(child) - expected) < 0.05f);
+	CHECK(glm::length(session.GetScene().GetTranslation(child) - Tension::Vector3(2.0f, 0.0f, 0.0f)) > 0.5f);
+	CHECK(session.Undo());
+	const Tension::Entity restoredChild = session.GetScene().FindEntity("Child");
+	REQUIRE(restoredChild);
+	CHECK(session.GetScene().GetTranslation(restoredChild).x == doctest::Approx(2.0f).epsilon(1.0e-3));
+
+	CHECK(session.Select(session.GetScene().FindEntity("Root")));
+	CHECK(session.SetScale({2.0f, 1.0f, 1.0f}));
+	CHECK(session.GetScene().GetTranslation(session.GetScene().FindEntity("Child")).x ==
+		  doctest::Approx(4.0f).epsilon(1.0e-3));
+	CHECK(session.GetScene().GetScale(session.GetScene().FindEntity("Child")).x ==
+		  doctest::Approx(2.0f).epsilon(1.0e-3));
+	CHECK(session.Undo());
+	CHECK(session.GetScene().GetTranslation(session.GetScene().FindEntity("Child")).x ==
+		  doctest::Approx(2.0f).epsilon(1.0e-3));
+}
+
 TEST_CASE("Editor console records a device error")
 {
 	Tension::Editor::EditorConsole console;

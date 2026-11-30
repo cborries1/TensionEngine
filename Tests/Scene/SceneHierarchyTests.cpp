@@ -39,6 +39,39 @@ TEST_CASE("Parent links move children and reject a cycle")
 	CHECK_FALSE(scene.IsAlive(nested));
 }
 
+TEST_CASE("Authoring rotation and scale keep descendants attached")
+{
+	Tension::Scene scene;
+	const Tension::Entity root = scene.CreateEntity("Root");
+	const Tension::Entity child = scene.CreateEntity("Child");
+	const Tension::Entity nested = scene.CreateEntity("Nested");
+	scene.SetTranslation(child, {1.0f, 0.0f, 0.0f});
+	scene.SetTranslation(nested, {1.0f, 2.0f, 0.0f});
+	CHECK(scene.SetParent(child, root));
+	CHECK(scene.SetParent(nested, child));
+
+	scene.RotateWithChildren(root, glm::angleAxis(Tension::Pi * 0.5f, Tension::Vector3(0.0f, 1.0f, 0.0f)));
+	CHECK(scene.GetTranslation(child).z == doctest::Approx(-1.0f).epsilon(1.0e-4));
+	CHECK(scene.GetTranslation(child).x == doctest::Approx(0.0f).epsilon(1.0e-4));
+	CHECK(scene.GetTranslation(nested).y == doctest::Approx(2.0f).epsilon(1.0e-4));
+	CHECK(scene.GetTranslation(nested).z == doctest::Approx(-1.0f).epsilon(1.0e-4));
+	const Tension::Vector3 childForward =
+		scene.TryGetComponent<Tension::TransformComponent>(child)->Rotation * Tension::Vector3(1.0f, 0.0f, 0.0f);
+	CHECK(childForward.z < -0.5f);
+
+	scene.SetRotationEuler(root, {0.0f, 0.0f, 0.0f});
+	CHECK(scene.GetTranslation(child).x == doctest::Approx(0.0f).epsilon(1.0e-4));
+
+	scene.ScaleWithChildren(root, {2.0f, 1.0f, 1.0f});
+	CHECK(scene.GetTranslation(child).x == doctest::Approx(0.0f).epsilon(1.0e-4));
+	CHECK(scene.GetScale(child).x == doctest::Approx(2.0f).epsilon(1.0e-4));
+	CHECK(scene.GetScale(nested).x == doctest::Approx(2.0f).epsilon(1.0e-4));
+
+	scene.SetScale(root, {4.0f, 1.0f, 1.0f});
+	CHECK(scene.GetScale(child).x == doctest::Approx(2.0f).epsilon(1.0e-4));
+	CHECK(scene.GetScale(root).x == doctest::Approx(4.0f).epsilon(1.0e-4));
+}
+
 TEST_CASE("Editor parent, frame, undo, and save keep the hierarchy")
 {
 	Tension::Editor::EditorSession session;

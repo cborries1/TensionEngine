@@ -5,6 +5,9 @@
 #include "GuiDrawList.h"
 #include "ViewportPicture.h"
 
+#include "Tension/Renderer/Mesh.h"
+#include "Tension/Renderer/PbrMaterial.h"
+
 #include <imgui.h>
 #include <imgui_internal.h>
 
@@ -215,4 +218,98 @@ TEST_CASE("Editor session save records the scene path and clears the dirty flag"
 	CHECK(loaded.Load(path));
 	CHECK(loaded.GetScenePath() == path);
 	CHECK(loaded.GetScene().FindEntity("Crate"));
+}
+
+TEST_CASE("Viewport picture draws a heavy mesh as its bounds")
+{
+	Tension::Editor::EditorViewport viewport;
+	viewport.SetSize(80, 60);
+	Tension::Scene scene;
+	const Tension::Entity entity = scene.CreateEntity("Heavy");
+	Tension::MeshComponent component;
+	component.AssetPath = "heavy.gltf";
+	scene.AddComponent(entity, component);
+	viewport.Select(entity);
+
+	Tension::Mesh mesh;
+	Tension::MeshPrimitive primitive;
+	const float signs[2] = {-0.6f, 0.6f};
+	for (const float x : signs)
+	{
+		for (const float y : signs)
+		{
+			for (const float z : signs)
+			{
+				Tension::MeshVertex vertex;
+				vertex.Position = {x, y, z};
+				primitive.Vertices.push_back(vertex);
+			}
+		}
+	}
+	primitive.Indices.assign((Tension::Editor::ViewportPicture::TriangleBudget + 1) * 3, 0);
+	Tension::PbrMaterial material;
+	material.BaseColorFactor = {0.2f, 0.8f, 0.3f, 1.0f};
+	mesh.Materials.push_back(material);
+	mesh.Primitives.push_back(std::move(primitive));
+
+	Tension::RenderWorld world;
+	Tension::RenderInstance instance;
+	instance.Geometry = &mesh;
+	instance.Transform = Tension::Mat4(1.0f);
+	world.Instances.push_back(instance);
+	world.Sun.Direction = {-0.2f, -1.0f, -0.1f};
+
+	std::vector<std::uint8_t> pixels(80 * 60 * 4, 0);
+	Tension::Editor::ViewportPicture::Draw(viewport, scene, world, pixels.data(), 80, 60);
+	const std::uint8_t* center = pixels.data() + (30 * 80 + 40) * 4;
+	CHECK_FALSE(PixelIsClear(center));
+}
+
+TEST_CASE("Rotate and scale gizmos move descendants")
+{
+	Tension::Editor::EditorSession session;
+	const Tension::Entity root = session.CreateEntity("Root");
+	REQUIRE(root);
+	CHECK(session.SetTranslation(Tension::Vector3(0.0f)));
+	const Tension::Entity child = session.CreateEntity("Child");
+	REQUIRE(child);
+	CHECK(session.SetTranslation(Tension::Vector3(2.0f, 0.0f, 0.0f)));
+	CHECK(session.Select(root));
+	CHECK(session.SetParent(child, root));
+	session.SetViewportSize(320, 240);
+
+	const float length = session.GetViewport().GizmoLength(session.GetScene());
+	float startX = 0.0f;
+	float startY = 0.0f;
+	float endX = 0.0f;
+	float endY = 0.0f;
+	REQUIRE(session.GetViewport().GetCamera().WorldToScreen(Tension::Vector3(length, 0.0f, 0.0f), 320.0f, 240.0f,
+															startX, startY));
+	REQUIRE(session.GetViewport().GetCamera().WorldToScreen(Tension::Vector3(0.0f, 0.0f, length), 320.0f, 240.0f, endX,
+															endY));
+
+	session.GetViewport().SetTool(Tension::Editor::ViewportTool::Rotate);
+	Tension::Editor::ViewportPointer press;
+	press.X = startX;
+	press.Y = startY;
+	press.LeftDown = true;
+	press.LeftPressed = true;
+	session.ApplyViewportPointer(press);
+	Tension::Editor::ViewportPointer drag = press;
+	drag.LeftPressed = false;
+	drag.X = endX;
+	drag.Y = endY;
+	CHECK(session.ApplyViewportPointer(drag).TransformChanged);
+	const Tension::TransformComponent* transform =
+		session.GetScene().TryGetComponent<Tension::TransformComponent>(root);
+	REQUIRE(transform != nullptr);
+	const Tension::Vector3 expected = transform->Rotation * Tension::Vector3(2.0f, 0.0f, 0.0f);
+	const Tension::Vector3 moved = session.GetScene().GetTranslation(child);
+	CHECK(glm::length(moved - expected) < 0.2f);
+	CHECK(glm::length(moved - Tension::Vector3(2.0f, 0.0f, 0.0f)) > 0.2f);
+
+	session.ApplyViewportPointer({});
+	CHECK(session.Undo());
+	CHECK(session.GetScene().GetTranslation(session.GetScene().FindEntity("Child")).x ==
+		  doctest::Approx(2.0f).epsilon(1.0e-3));
 }
