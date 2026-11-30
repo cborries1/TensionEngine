@@ -8,6 +8,7 @@ add_executable(TensionTests
 	Math/MathTests.cpp
 	Platform/GraphicsDeviceTests.cpp
 	Audio/AudioDeviceTests.cpp
+	Audio/SoundTests.cpp
 	Scripting/ScriptHostTests.cpp
 	Physics/PhysicsWorldTests.cpp
 	Scene/SceneTests.cpp

@@ -3,6 +3,7 @@
 #include "EditorConsole.h"
 #include "EditorSession.h"
 
+#include "Tension/Audio/AudioDevice.h"
 #include "Tension/Core/Layer.h"
 #include "Tension/Core/Log.h"
 #include "Tension/Platform/GraphicsDevice.h"
@@ -53,6 +54,7 @@ namespace Tension::Editor
 		void EnsureDevice();
 		void AbandonDevice();
 		void NoteScriptError();
+		void UpdateSound();
 
 		EditorSession m_Session;
 		EditorConsole m_Console;
@@ -68,9 +70,11 @@ namespace Tension::Editor
 		std::string m_LoggedFrameError;
 		std::string m_LoggedWorldError;
 		std::string m_NotedScriptError;
+		AudioDevice m_Audio;
 		bool m_StartupDone = false;
 		bool m_AcquireAttempted = false;
 		bool m_DeviceAbandoned = false;
+		bool m_SoundStarted = false;
 	};
 
 } // namespace Tension::Editor

@@ -42,6 +42,30 @@ namespace Tension
 		if (m_Loaded || m_ScenePath.empty())
 			m_Scene.OnUpdate(timestep);
 
+		if (!Application::Get().GetSpec().Headless && (m_Loaded || m_ScenePath.empty()) && !m_SoundStarted)
+		{
+			m_SoundStarted = true;
+			std::string soundError;
+			const std::filesystem::path root =
+				m_ScenePath.empty() ? std::filesystem::path{} : m_ScenePath.parent_path();
+			const std::vector<PlaySound> sounds = CollectPlaySounds(m_Scene, m_Sounds, root, soundError);
+			if (!soundError.empty())
+				TN_WARN("{}", soundError);
+			if (!sounds.empty())
+			{
+				if (!m_Audio.OpenPlayback(soundError))
+					TN_WARN("{}", soundError.empty() ? "Sound playback device did not open" : soundError);
+				else
+				{
+					for (const PlaySound& sound : sounds)
+					{
+						if (sound.Clip != nullptr)
+							m_Audio.Start(*sound.Clip, sound.Volume, sound.Loop);
+					}
+				}
+			}
+		}
+
 		Present();
 	}
 

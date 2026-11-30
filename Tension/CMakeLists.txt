@@ -19,6 +19,7 @@ add_library(Tension STATIC
 	src/Platform/Vulkan/VulkanShaderCompiler.cpp
 	src/Platform/Vulkan/VulkanPbrRenderer.cpp
 	src/Tension/Audio/AudioDevice.cpp
+	src/Tension/Audio/SoundLibrary.cpp
 	src/Tension/Audio/Miniaudio.cpp
 	src/Tension/Scripting/ScriptHost.cpp
 	src/Tension/Physics/PhysicsWorld.cpp

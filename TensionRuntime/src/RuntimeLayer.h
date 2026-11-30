@@ -1,5 +1,7 @@
 #pragma once
 
+#include "Tension/Audio/AudioDevice.h"
+#include "Tension/Audio/SoundLibrary.h"
 #include "Tension/Core/Layer.h"
 #include "Tension/Renderer/EnvironmentLibrary.h"
 #include "Tension/Renderer/MeshLibrary.h"
@@ -42,6 +44,9 @@ namespace Tension
 		Scene m_Scene;
 		MeshLibrary m_Meshes;
 		EnvironmentLibrary m_Environments;
+		SoundLibrary m_Sounds;
+		AudioDevice m_Audio;
+		bool m_SoundStarted = false;
 		std::filesystem::path m_ScenePath;
 		std::string m_LastError;
 		std::string m_DeviceStatus = "Vulkan device has not been queried";
