@@ -11,6 +11,7 @@
 #include <fstream>
 #include <optional>
 #include <sstream>
+#include <vector>
 
 namespace Tension::Editor
 {
@@ -33,6 +34,73 @@ namespace Tension::Editor
 			direction = SafeNormalize(direction, Vector3(0.0f, 0.0f, -1.0f));
 			const Vector3 up = std::abs(direction.y) > 0.9f ? Vector3(0.0f, 0.0f, 1.0f) : Vector3(0.0f, 1.0f, 0.0f);
 			return glm::quatLookAt(direction, up);
+		}
+
+		bool ReadJsonString(const std::string& text, std::size_t& index, std::string& value)
+		{
+			if (index >= text.size() || text[index] != '"')
+				return false;
+
+			++index;
+			value.clear();
+			while (index < text.size())
+			{
+				const char character = text[index++];
+				if (character == '\\')
+				{
+					if (index >= text.size())
+						return false;
+					value.push_back(text[index++]);
+					continue;
+				}
+				if (character == '"')
+					return true;
+				value.push_back(character);
+			}
+			return false;
+		}
+
+		void CollectRelativeUris(const std::string& json, std::vector<std::string>& uris)
+		{
+			std::size_t cursor = 0;
+			while ((cursor = json.find("\"uri\"", cursor)) != std::string::npos)
+			{
+				const std::size_t colon = json.find(':', cursor + 5);
+				if (colon == std::string::npos)
+					return;
+				std::size_t quote = json.find('"', colon + 1);
+				if (quote == std::string::npos)
+					return;
+				std::string uri;
+				if (!ReadJsonString(json, quote, uri))
+					return;
+				cursor = quote;
+				if (uri.empty() || uri.rfind("data:", 0) == 0 || uri.find("://") != std::string::npos)
+					continue;
+				uris.push_back(uri);
+			}
+		}
+
+		bool CopyFileTo(const std::filesystem::path& source, const std::filesystem::path& destination,
+						std::string& error)
+		{
+			std::error_code copyError;
+			if (std::filesystem::exists(destination, copyError))
+			{
+				std::error_code same;
+				if (std::filesystem::equivalent(source, destination, same))
+					return true;
+			}
+
+			std::filesystem::create_directories(destination.parent_path(), copyError);
+			std::filesystem::copy_file(source, destination, std::filesystem::copy_options::overwrite_existing,
+									   copyError);
+			if (copyError)
+			{
+				error = copyError.message();
+				return false;
+			}
+			return true;
 		}
 
 		bool ReadText(const std::filesystem::path& path, std::string& text, std::string& error)
@@ -1037,6 +1105,85 @@ namespace Tension::Editor
 		if (extension == ".lua")
 			return SetScriptFile(resolved);
 		return Fail("Asset is not a mesh or a script");
+	}
+
+	std::string EditorSession::ImportMesh(const std::filesystem::path& source)
+	{
+		if (m_Playing)
+		{
+			Fail("The editor is in play");
+			return {};
+		}
+
+		std::error_code errorCode;
+		if (!std::filesystem::is_regular_file(source, errorCode))
+		{
+			Fail("Mesh file is missing");
+			return {};
+		}
+
+		const std::string extension = source.extension().string();
+		if (extension != ".gltf" && extension != ".glb")
+		{
+			Fail("Import expects a glTF or GLB file");
+			return {};
+		}
+
+		std::filesystem::path destination = m_AssetRoot / source.filename();
+		if (std::filesystem::exists(destination, errorCode))
+		{
+			std::error_code same;
+			if (!std::filesystem::equivalent(source, destination, same))
+			{
+				const std::string stem = source.stem().string();
+				const std::string suffix = source.extension().string();
+				for (int index = 2; index < 1000; ++index)
+				{
+					const std::filesystem::path candidate = m_AssetRoot / (stem + " " + std::to_string(index) + suffix);
+					if (!std::filesystem::exists(candidate, errorCode))
+					{
+						destination = candidate;
+						break;
+					}
+				}
+			}
+		}
+
+		std::string copyError;
+		if (!CopyFileTo(source, destination, copyError))
+		{
+			Fail(copyError.empty() ? "Mesh file could not be copied" : copyError);
+			return {};
+		}
+
+		if (extension == ".gltf")
+		{
+			std::string json;
+			std::string readError;
+			if (!ReadText(source, json, readError))
+			{
+				Fail(readError);
+				return {};
+			}
+
+			std::vector<std::string> uris;
+			CollectRelativeUris(json, uris);
+			for (const std::string& uri : uris)
+			{
+				const std::filesystem::path from = source.parent_path() / uri;
+				const std::filesystem::path to = destination.parent_path() / uri;
+				if (!std::filesystem::is_regular_file(from, errorCode))
+					continue;
+				if (!CopyFileTo(from, to, copyError))
+				{
+					Fail(copyError.empty() ? "Mesh dependency could not be copied" : copyError);
+					return {};
+				}
+			}
+		}
+
+		Succeed();
+		return AssetReference(destination);
 	}
 
 	Entity EditorSession::PlaceMesh(const std::filesystem::path& path)

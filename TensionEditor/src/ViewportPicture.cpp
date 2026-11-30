@@ -144,29 +144,40 @@ namespace Tension::Editor
 			}
 		}
 
-		Shade ShadeNormal(Vector3 normal, Vector3 light, Vector4 baseColor)
+		struct PreviewLight
 		{
-			const float lambert = std::max(0.0f, glm::dot(SafeNormalize(normal, Vector3(0.0f, 1.0f, 0.0f)), light));
+			Vector3 Direction{0.0f, 1.0f, 0.0f};
+			Vector3 Color{1.0f, 1.0f, 1.0f};
+			float Intensity = 1.0f;
+		};
+
+		Shade ShadeSurface(Vector3 normal, const PreviewLight& light, Vector4 baseColor, Vector3 emissive)
+		{
+			const float lambert =
+				std::max(0.0f, glm::dot(SafeNormalize(normal, Vector3(0.0f, 1.0f, 0.0f)), light.Direction));
 			const float shade = 0.22f + 0.78f * lambert;
-			Shade color;
-			color.R = static_cast<std::uint8_t>(std::clamp(baseColor.r * shade, 0.0f, 1.0f) * 255.0f + 0.5f);
-			color.G = static_cast<std::uint8_t>(std::clamp(baseColor.g * shade, 0.0f, 1.0f) * 255.0f + 0.5f);
-			color.B = static_cast<std::uint8_t>(std::clamp(baseColor.b * shade, 0.0f, 1.0f) * 255.0f + 0.5f);
-			return color;
+			const float intensity = std::max(light.Intensity, 0.0f);
+			const Vector3 color = Vector3(baseColor) * light.Color * intensity * shade + emissive;
+			Shade out;
+			out.R = static_cast<std::uint8_t>(std::clamp(color.r, 0.0f, 1.0f) * 255.0f + 0.5f);
+			out.G = static_cast<std::uint8_t>(std::clamp(color.g, 0.0f, 1.0f) * 255.0f + 0.5f);
+			out.B = static_cast<std::uint8_t>(std::clamp(color.b, 0.0f, 1.0f) * 255.0f + 0.5f);
+			return out;
 		}
 
 		void DrawWorldTriangle(const Camera& camera, std::uint8_t* rgba, std::vector<float>& depth, std::uint32_t width,
-							   std::uint32_t height, Vector3 a, Vector3 b, Vector3 c, Vector3 light, Vector4 baseColor)
+							   std::uint32_t height, Vector3 a, Vector3 b, Vector3 c, const PreviewLight& light,
+							   Vector4 baseColor, Vector3 emissive)
 		{
 			const Vector3 normal = SafeNormalize(glm::cross(b - a, c - a), Vector3(0.0f, 1.0f, 0.0f));
 			DrawTriangle(rgba, depth, width, height, ProjectPoint(camera, a, width, height),
 						 ProjectPoint(camera, b, width, height), ProjectPoint(camera, c, width, height),
-						 ShadeNormal(normal, light, baseColor));
+						 ShadeSurface(normal, light, baseColor, emissive));
 		}
 
 		void DrawPlaceholder(const Camera& camera, const TransformComponent& transform, bool selected,
 							 std::uint8_t* rgba, std::vector<float>& depth, std::uint32_t width, std::uint32_t height,
-							 Vector3 light)
+							 const PreviewLight& light)
 		{
 			const Mat4 matrix = transform.GetMatrix();
 			Vector3 corners[8];
@@ -186,7 +197,7 @@ namespace Tension::Editor
 			const Vector4 color = selected ? Vector4(0.93f, 0.72f, 0.28f, 1.0f) : Vector4(0.55f, 0.60f, 0.68f, 1.0f);
 			for (const auto& face : faces)
 				DrawWorldTriangle(camera, rgba, depth, width, height, corners[face[0]], corners[face[1]],
-								  corners[face[2]], light, color);
+								  corners[face[2]], light, color, Vector3(0.0f));
 		}
 
 		std::size_t CountTriangles(const Mesh& mesh)
@@ -198,7 +209,8 @@ namespace Tension::Editor
 		}
 
 		void DrawBoundsBox(const Camera& camera, const Bounds& bounds, std::uint8_t* rgba, std::vector<float>& depth,
-						   std::uint32_t width, std::uint32_t height, Vector3 light, Vector4 baseColor)
+						   std::uint32_t width, std::uint32_t height, const PreviewLight& light, Vector4 baseColor,
+						   Vector3 emissive)
 		{
 			if (!bounds.Valid)
 				return;
@@ -214,26 +226,34 @@ namespace Tension::Editor
 									  {1, 5, 7}, {1, 7, 3}, {0, 4, 5}, {0, 5, 1}, {2, 3, 7}, {2, 7, 6}};
 			for (const auto& face : faces)
 				DrawWorldTriangle(camera, rgba, depth, width, height, corners[face[0]], corners[face[1]],
-								  corners[face[2]], light, baseColor);
+								  corners[face[2]], light, baseColor, emissive);
 		}
 
 		void DrawMesh(const Camera& camera, const Mesh& mesh, const Mat4& transform, std::uint8_t* rgba,
-					  std::vector<float>& depth, std::uint32_t width, std::uint32_t height, Vector3 light)
+					  std::vector<float>& depth, std::uint32_t width, std::uint32_t height, const PreviewLight& light)
 		{
 			Vector4 baseColor(0.7f, 0.7f, 0.72f, 1.0f);
+			Vector3 emissive(0.0f);
 			if (!mesh.Primitives.empty() && !mesh.Materials.empty())
+			{
 				baseColor = mesh.Materials.front().BaseColorFactor;
+				emissive = mesh.Materials.front().EmissiveFactor;
+			}
 
 			if (CountTriangles(mesh) > ViewportPicture::TriangleBudget)
 			{
-				DrawBoundsBox(camera, mesh.ComputeBounds(transform), rgba, depth, width, height, light, baseColor);
+				DrawBoundsBox(camera, mesh.ComputeBounds(transform), rgba, depth, width, height, light, baseColor,
+							  emissive);
 				return;
 			}
 
 			for (const MeshPrimitive& primitive : mesh.Primitives)
 			{
 				if (primitive.MaterialIndex < mesh.Materials.size())
+				{
 					baseColor = mesh.Materials[primitive.MaterialIndex].BaseColorFactor;
+					emissive = mesh.Materials[primitive.MaterialIndex].EmissiveFactor;
+				}
 
 				const Mat4 world = transform * primitive.LocalToWorld;
 				const auto vertexCount = primitive.Vertices.size();
@@ -248,7 +268,7 @@ namespace Tension::Editor
 					const Vector3 a = Vector3(world * Vector4(primitive.Vertices[i0].Position, 1.0f));
 					const Vector3 b = Vector3(world * Vector4(primitive.Vertices[i1].Position, 1.0f));
 					const Vector3 c = Vector3(world * Vector4(primitive.Vertices[i2].Position, 1.0f));
-					DrawWorldTriangle(camera, rgba, depth, width, height, a, b, c, light, baseColor);
+					DrawWorldTriangle(camera, rgba, depth, width, height, a, b, c, light, baseColor, emissive);
 				}
 			}
 		}
@@ -426,7 +446,10 @@ namespace Tension::Editor
 			return;
 
 		DrawGrid(camera, rgba, depth, width, height);
-		const Vector3 light = SafeNormalize(-world.Sun.Direction, Vector3(0.3f, 1.0f, 0.2f));
+		PreviewLight light;
+		light.Direction = SafeNormalize(-world.Sun.Direction, Vector3(0.3f, 1.0f, 0.2f));
+		light.Color = world.Sun.Color;
+		light.Intensity = world.Sun.Intensity;
 		for (const RenderInstance& instance : world.Instances)
 		{
 			if (instance.Geometry == nullptr)
