@@ -630,11 +630,22 @@ namespace Tension::Editor
 		ImGui::Begin("Hierarchy", nullptr, PanelFlags());
 
 		ImGui::BeginDisabled(session.IsPlaying());
-		if (ImGui::Button("Create"))
-			session.CreateEntity("Entity");
+		if (ImGui::Button("Empty") && session.CreateEntity("Entity"))
+			session.FrameSelection();
 		ImGui::SameLine();
-		if (ImGui::Button("Cube"))
-			session.CreateShape(PrimitiveShape::Cube);
+		if (ImGui::Button("Cube") && session.CreateShape(PrimitiveShape::Cube))
+			session.FrameSelection();
+		ImGui::SameLine();
+		if (ImGui::Button("Sphere") && session.CreateShape(PrimitiveShape::Sphere))
+			session.FrameSelection();
+		ImGui::SameLine();
+		if (ImGui::Button("Plane") && session.CreateShape(PrimitiveShape::Plane))
+			session.FrameSelection();
+		if (ImGui::Button("Camera") && session.CreateCamera())
+			session.FrameSelection();
+		ImGui::SameLine();
+		if (ImGui::Button("Light") && session.CreateLight())
+			session.FrameSelection();
 		ImGui::SameLine();
 		if (ImGui::Button("Duplicate"))
 			session.DuplicateSelection();
@@ -644,6 +655,8 @@ namespace Tension::Editor
 		ImGui::EndDisabled();
 
 		const Scene& scene = session.GetScene();
+		if (scene.GetEntityCount() == 0)
+			ImGui::TextUnformatted("No objects. Create a cube, a sphere, or a plane.");
 		for (const Entity entity : scene.GetEntities())
 		{
 			if (scene.GetParent(entity).IsValid())
@@ -1137,6 +1150,9 @@ namespace Tension::Editor
 		{
 			if (ImGui::Button("Play"))
 				session.EnterPlay();
+			ImGui::SameLine();
+			if (ImGui::Button("Save"))
+				RequestSave(session);
 		}
 		else if (ImGui::Button("Stop"))
 			session.StopPlay();
