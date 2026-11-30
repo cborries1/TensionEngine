@@ -1,6 +1,7 @@
 #include "EditorLayer.h"
 
 #include "EditorCommands.h"
+#include "EditorInterface.h"
 
 #include "Tension/Core/Application.h"
 #include "Tension/Core/CommandLine.h"
@@ -13,6 +14,8 @@ namespace Tension::Editor
 {
 
 	EditorLayer::EditorLayer() : Layer("Editor") {}
+
+	EditorLayer::~EditorLayer() = default;
 
 	bool EditorLayer::RunStartup()
 	{
@@ -58,27 +61,31 @@ namespace Tension::Editor
 		return true;
 	}
 
-	void EditorLayer::DrawViewport()
+	void EditorLayer::EnsureDevice()
 	{
-		if (Application::Get().GetSpec().Headless)
+		if (m_AcquireAttempted)
 			return;
 
-		Window* window = Application::Get().GetWindow();
-		if (window != nullptr)
-			m_Session.SetViewportSize(window->GetWidth(), window->GetHeight());
-
-		if (!m_AcquireAttempted)
+		m_AcquireAttempted = true;
+		m_Device = GraphicsDevice::Create(GraphicsApi::Vulkan);
+		if (m_Device == nullptr)
 		{
-			m_AcquireAttempted = true;
-			m_Device = GraphicsDevice::Create(GraphicsApi::Vulkan);
-			if (m_Device != nullptr)
-			{
-				m_Renderer = std::make_unique<Renderer>(*m_Device);
-				if (!m_Device->TryAcquire())
-					TN_WARN("Editor viewport has no Vulkan device: {}", m_Device->AcquireError());
-			}
+			m_DeviceStatus = "Vulkan device was not created";
+			return;
 		}
 
+		m_Renderer = std::make_unique<Renderer>(*m_Device);
+		if (m_Device->TryAcquire())
+			m_DeviceStatus = "Vulkan device acquired. The viewport image is rendered on the CPU.";
+		else
+		{
+			m_DeviceStatus = std::string(m_Device->AcquireError());
+			TN_WARN("Editor viewport has no Vulkan device: {}", m_DeviceStatus);
+		}
+	}
+
+	void EditorLayer::DrawViewport()
+	{
 		if (m_Device == nullptr || m_Renderer == nullptr || !m_Device->IsAcquired())
 			return;
 
@@ -103,6 +110,17 @@ namespace Tension::Editor
 		}
 
 		m_Session.Tick(timestep);
+		if (Application::Get().GetSpec().Headless)
+			return;
+
+		Window* window = Application::Get().GetWindow();
+		if (window == nullptr)
+			return;
+
+		EnsureDevice();
+		if (m_Interface == nullptr)
+			m_Interface = std::make_unique<EditorInterface>();
+		m_Interface->DrawFrame(m_Session, *window, m_DeviceStatus);
 		DrawViewport();
 	}
 

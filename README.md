@@ -25,7 +25,7 @@ Release uses the `release` preset. Dependencies are fetched and pinned by `cmake
 
 ## Renderer
 
-Callers pass meshes from `GltfImporter`, an optional `ImageBasedLight` baked from a Radiance `.hdr` file (the format Poly Haven publishes), and a camera. `Renderer::Draw` prepares metallic-roughness lighting, a directional soft shadow map, SSAO, and an ACES tonemap on the CPU. Vulkan passes run only after the device is acquired. `MeshGizmo` is the translate gizmo an editor viewport calls.
+Callers pass meshes from `GltfImporter`, an optional `ImageBasedLight` baked from a Radiance `.hdr` file (the format Poly Haven publishes), and a camera. `Renderer::Draw` prepares metallic-roughness lighting, a directional soft shadow map, SSAO, and an ACES tonemap on the CPU. Vulkan passes run only after the device is acquired. `MeshGizmo` is the translate, rotate, and scale gizmo an editor viewport calls.
 
 ## Scene, physics, and scripts
 
@@ -39,16 +39,21 @@ Headless hosts exit after one frame unless `--frames` is set. `--frames 0` runs 
 
 ```bash
 ./build/TensionRuntime/TensionRuntime --headless --frames 1
+./build/TensionEditor/TensionEditor
 ./build/TensionEditor/TensionEditor --headless --frames 1
 ```
 
 ## Editor
 
-`EditorSession` is the authoring API. It creates entities and prefabs, assigns rigid bodies, colliders, scripts, meshes, and materials, and saves or loads a scene. `EnterPlay` runs `Scene::OnUpdate`. `StopPlay` restores the scene from the moment play began. Editing commands fail during play.
+`TensionEditor` with no arguments opens the graphical editor. The window is the GLFW window. Panels are an immediate-mode interface: a hierarchy, a 3D viewport, an inspector, and play, save, and export commands. The viewport image is rasterized on the CPU, so the panels open when no Vulkan device is available. `Renderer::Draw` still submits the Vulkan frame when a device has been acquired. That submission is not the image in the viewport.
 
-`TensionEditor --headless --commands <file>` runs that session from a text file. Each command prints one `tension>` line. `--scene` loads a scene first. `--play` enters play after the commands. Paths in the command file are relative to the scene directory when `--scene` is set, and otherwise to the command file's directory.
+The viewport orbits with the right mouse button, pans with the middle button, and zooms with the wheel. The left button selects an entity and drags the world-axis gizmo. W, E, and R select translate, rotate, and scale. The inspector edits the transform, mesh, material, rigid body, collider, and script of the selection.
 
-`EditorViewport` calls `MeshGizmo` for the selected entity. Rays are world space, and the axis length and pick radius are the gizmo defaults. A window supplies the viewport size. The commands `pick-gizmo` and `translate` drive the gizmo without a pointer.
+`EditorSession` is the authoring API behind the panels and the command file. It creates entities and prefabs, assigns rigid bodies, colliders, scripts, meshes, and materials, and saves or loads a scene. `EnterPlay` runs `Scene::OnUpdate`. `StopPlay` restores the scene from the moment play began. Editing commands fail during play.
+
+`TensionEditor --headless --commands <file>` runs that session from a text file and does not open a window. Each command prints one `tension>` line. `--scene` loads a scene first. `--play` enters play after the commands. Paths in the command file are relative to the scene directory when `--scene` is set, and otherwise to the command file's directory. Without `--headless`, the same flags run and then the window stays open on the resulting scene.
+
+`EditorViewport` calls `MeshGizmo` for the selected entity. Rays are world space. Gizmo length scales with camera distance, and the pick radius keeps the default ratio to that length. The commands `pick-gizmo` and `translate` drive the gizmo without a pointer.
 
 ```
 create Crate

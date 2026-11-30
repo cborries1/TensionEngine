@@ -1,0 +1,26 @@
+#pragma once
+
+#include "EditorViewport.h"
+
+#include "Tension/Renderer/RenderWorld.h"
+#include "Tension/Scene/Scene.h"
+
+#include <cstdint>
+
+namespace Tension::Editor
+{
+
+	// CPU image of the editor camera. Meshes come from the render world. Entities without a mesh are boxes.
+	// The gizmo for the selection is drawn in the active tool. rgba is tightly packed and top-left origin.
+	class ViewportPicture
+	{
+	public:
+		static constexpr std::uint8_t ClearR = 32;
+		static constexpr std::uint8_t ClearG = 34;
+		static constexpr std::uint8_t ClearB = 40;
+
+		static void Draw(const EditorViewport& viewport, const Scene& scene, const RenderWorld& world,
+						 std::uint8_t* rgba, std::uint32_t width, std::uint32_t height);
+	};
+
+} // namespace Tension::Editor

@@ -119,7 +119,16 @@ FetchContent_Declare(
 	GIT_SHALLOW TRUE
 )
 
-FetchContent_MakeAvailable(glfw glm nvrhi miniaudio lua cgltf stb glslang reactphysics3d)
+# Dear ImGui is the editor's immediate-mode interface. SOURCE_SUBDIR skips its examples.
+FetchContent_Declare(
+	imgui
+	GIT_REPOSITORY https://github.com/ocornut/imgui.git
+	GIT_TAG v1.91.9b
+	GIT_SHALLOW TRUE
+	SOURCE_SUBDIR do-not-add
+)
+
+FetchContent_MakeAvailable(glfw glm nvrhi miniaudio lua cgltf stb glslang reactphysics3d imgui)
 
 if(TENSION_BUILD_TESTS)
 	FetchContent_MakeAvailable(doctest)
@@ -197,3 +206,26 @@ endif()
 add_library(TensionMiniaudio INTERFACE)
 add_library(Tension::Miniaudio ALIAS TensionMiniaudio)
 target_include_directories(TensionMiniaudio INTERFACE "${miniaudio_SOURCE_DIR}")
+
+if(NOT EXISTS "${imgui_SOURCE_DIR}/imgui.cpp")
+	message(FATAL_ERROR "Pinned Dear ImGui sources are missing imgui.cpp")
+endif()
+
+add_library(TensionImGui STATIC
+	"${imgui_SOURCE_DIR}/imgui.cpp"
+	"${imgui_SOURCE_DIR}/imgui_draw.cpp"
+	"${imgui_SOURCE_DIR}/imgui_tables.cpp"
+	"${imgui_SOURCE_DIR}/imgui_widgets.cpp"
+	"${imgui_SOURCE_DIR}/misc/cpp/imgui_stdlib.cpp"
+)
+add_library(Tension::ImGui ALIAS TensionImGui)
+target_include_directories(TensionImGui PUBLIC
+	"${imgui_SOURCE_DIR}"
+	"${imgui_SOURCE_DIR}/misc/cpp"
+)
+target_compile_options(TensionImGui PRIVATE
+	$<$<CXX_COMPILER_ID:GNU,Clang,AppleClang>:-w>
+)
+if(MSVC)
+	target_compile_options(TensionImGui PRIVATE /w)
+endif()

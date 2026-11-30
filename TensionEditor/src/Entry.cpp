@@ -10,7 +10,12 @@ namespace Tension
 
 	Application* CreateApplication(int argc, char** argv)
 	{
-		const ApplicationSpec spec = ApplicationSpec::FromCommandLine("Tension Editor", argc, argv);
+		ApplicationSpec spec = ApplicationSpec::FromCommandLine("Tension Editor", argc, argv);
+		if (!spec.Headless)
+		{
+			spec.WindowWidth = 1600;
+			spec.WindowHeight = 900;
+		}
 		auto* application = new Editor::EditorApplication(spec);
 		application->PushLayer(std::make_unique<Editor::EditorLayer>());
 		return application;

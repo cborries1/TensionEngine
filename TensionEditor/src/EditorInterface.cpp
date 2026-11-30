@@ -1,0 +1,1052 @@
+#include "EditorInterface.h"
+
+#include "ViewportPicture.h"
+
+#include "Tension/Core/Application.h"
+#include "Tension/Core/Log.h"
+#include "Tension/Platform/Window.h"
+
+#include <imgui.h>
+#include <imgui_stdlib.h>
+
+#include <algorithm>
+#include <cmath>
+#include <cstdint>
+
+namespace Tension::Editor
+{
+
+	namespace
+	{
+
+		ImTextureID ToTextureId(const GuiTexture* texture)
+		{
+			return static_cast<ImTextureID>(reinterpret_cast<std::uintptr_t>(texture));
+		}
+
+		const GuiTexture* FromTextureId(ImTextureID id)
+		{
+			return reinterpret_cast<const GuiTexture*>(static_cast<std::uintptr_t>(id));
+		}
+
+		ImGuiKey ToImGuiKey(WindowKey key)
+		{
+			switch (key)
+			{
+				case WindowKey::A:
+					return ImGuiKey_A;
+				case WindowKey::B:
+					return ImGuiKey_B;
+				case WindowKey::C:
+					return ImGuiKey_C;
+				case WindowKey::D:
+					return ImGuiKey_D;
+				case WindowKey::E:
+					return ImGuiKey_E;
+				case WindowKey::F:
+					return ImGuiKey_F;
+				case WindowKey::G:
+					return ImGuiKey_G;
+				case WindowKey::H:
+					return ImGuiKey_H;
+				case WindowKey::I:
+					return ImGuiKey_I;
+				case WindowKey::J:
+					return ImGuiKey_J;
+				case WindowKey::K:
+					return ImGuiKey_K;
+				case WindowKey::L:
+					return ImGuiKey_L;
+				case WindowKey::M:
+					return ImGuiKey_M;
+				case WindowKey::N:
+					return ImGuiKey_N;
+				case WindowKey::O:
+					return ImGuiKey_O;
+				case WindowKey::P:
+					return ImGuiKey_P;
+				case WindowKey::Q:
+					return ImGuiKey_Q;
+				case WindowKey::R:
+					return ImGuiKey_R;
+				case WindowKey::S:
+					return ImGuiKey_S;
+				case WindowKey::T:
+					return ImGuiKey_T;
+				case WindowKey::U:
+					return ImGuiKey_U;
+				case WindowKey::V:
+					return ImGuiKey_V;
+				case WindowKey::W:
+					return ImGuiKey_W;
+				case WindowKey::X:
+					return ImGuiKey_X;
+				case WindowKey::Y:
+					return ImGuiKey_Y;
+				case WindowKey::Z:
+					return ImGuiKey_Z;
+				case WindowKey::Digit0:
+					return ImGuiKey_0;
+				case WindowKey::Digit1:
+					return ImGuiKey_1;
+				case WindowKey::Digit2:
+					return ImGuiKey_2;
+				case WindowKey::Digit3:
+					return ImGuiKey_3;
+				case WindowKey::Digit4:
+					return ImGuiKey_4;
+				case WindowKey::Digit5:
+					return ImGuiKey_5;
+				case WindowKey::Digit6:
+					return ImGuiKey_6;
+				case WindowKey::Digit7:
+					return ImGuiKey_7;
+				case WindowKey::Digit8:
+					return ImGuiKey_8;
+				case WindowKey::Digit9:
+					return ImGuiKey_9;
+				case WindowKey::Space:
+					return ImGuiKey_Space;
+				case WindowKey::Apostrophe:
+					return ImGuiKey_Apostrophe;
+				case WindowKey::Comma:
+					return ImGuiKey_Comma;
+				case WindowKey::Minus:
+					return ImGuiKey_Minus;
+				case WindowKey::Period:
+					return ImGuiKey_Period;
+				case WindowKey::Slash:
+					return ImGuiKey_Slash;
+				case WindowKey::Semicolon:
+					return ImGuiKey_Semicolon;
+				case WindowKey::Equal:
+					return ImGuiKey_Equal;
+				case WindowKey::LeftBracket:
+					return ImGuiKey_LeftBracket;
+				case WindowKey::Backslash:
+					return ImGuiKey_Backslash;
+				case WindowKey::RightBracket:
+					return ImGuiKey_RightBracket;
+				case WindowKey::GraveAccent:
+					return ImGuiKey_GraveAccent;
+				case WindowKey::Escape:
+					return ImGuiKey_Escape;
+				case WindowKey::Enter:
+					return ImGuiKey_Enter;
+				case WindowKey::Tab:
+					return ImGuiKey_Tab;
+				case WindowKey::Backspace:
+					return ImGuiKey_Backspace;
+				case WindowKey::Insert:
+					return ImGuiKey_Insert;
+				case WindowKey::Delete:
+					return ImGuiKey_Delete;
+				case WindowKey::Right:
+					return ImGuiKey_RightArrow;
+				case WindowKey::Left:
+					return ImGuiKey_LeftArrow;
+				case WindowKey::Down:
+					return ImGuiKey_DownArrow;
+				case WindowKey::Up:
+					return ImGuiKey_UpArrow;
+				case WindowKey::PageUp:
+					return ImGuiKey_PageUp;
+				case WindowKey::PageDown:
+					return ImGuiKey_PageDown;
+				case WindowKey::Home:
+					return ImGuiKey_Home;
+				case WindowKey::End:
+					return ImGuiKey_End;
+				case WindowKey::CapsLock:
+					return ImGuiKey_CapsLock;
+				case WindowKey::LeftShift:
+					return ImGuiKey_LeftShift;
+				case WindowKey::LeftControl:
+					return ImGuiKey_LeftCtrl;
+				case WindowKey::LeftAlt:
+					return ImGuiKey_LeftAlt;
+				case WindowKey::LeftSuper:
+					return ImGuiKey_LeftSuper;
+				case WindowKey::RightShift:
+					return ImGuiKey_RightShift;
+				case WindowKey::RightControl:
+					return ImGuiKey_RightCtrl;
+				case WindowKey::RightAlt:
+					return ImGuiKey_RightAlt;
+				case WindowKey::RightSuper:
+					return ImGuiKey_RightSuper;
+				default:
+					return ImGuiKey_None;
+			}
+		}
+
+		int ToImGuiButton(WindowMouseButton button)
+		{
+			switch (button)
+			{
+				case WindowMouseButton::Right:
+					return ImGuiMouseButton_Right;
+				case WindowMouseButton::Middle:
+					return ImGuiMouseButton_Middle;
+				default:
+					return ImGuiMouseButton_Left;
+			}
+		}
+
+		GuiDrawList FromImGui(const ImDrawData* data)
+		{
+			GuiDrawList list;
+			if (data == nullptr)
+				return list;
+
+			list.Vertices.reserve(static_cast<std::size_t>(std::max(0, data->TotalVtxCount)));
+			list.Indices.reserve(static_cast<std::size_t>(std::max(0, data->TotalIdxCount)));
+			const ImVec2 origin = data->DisplayPos;
+			const ImVec2 scale = data->FramebufferScale;
+			for (int listIndex = 0; listIndex < data->CmdListsCount; ++listIndex)
+			{
+				const ImDrawList* draw = data->CmdLists[listIndex];
+				const auto vertexBase = static_cast<std::uint32_t>(list.Vertices.size());
+				const auto indexBase = static_cast<std::uint32_t>(list.Indices.size());
+				for (const ImDrawVert& vertex : draw->VtxBuffer)
+				{
+					GuiVertex out;
+					out.X = (vertex.pos.x - origin.x) * scale.x;
+					out.Y = (vertex.pos.y - origin.y) * scale.y;
+					out.U = vertex.uv.x;
+					out.V = vertex.uv.y;
+					out.R = static_cast<std::uint8_t>((vertex.col >> IM_COL32_R_SHIFT) & 0xffu);
+					out.G = static_cast<std::uint8_t>((vertex.col >> IM_COL32_G_SHIFT) & 0xffu);
+					out.B = static_cast<std::uint8_t>((vertex.col >> IM_COL32_B_SHIFT) & 0xffu);
+					out.A = static_cast<std::uint8_t>((vertex.col >> IM_COL32_A_SHIFT) & 0xffu);
+					list.Vertices.push_back(out);
+				}
+
+				for (const ImDrawIdx index : draw->IdxBuffer)
+					list.Indices.push_back(vertexBase + static_cast<std::uint32_t>(index));
+
+				for (const ImDrawCmd& command : draw->CmdBuffer)
+				{
+					if (command.UserCallback != nullptr)
+					{
+						command.UserCallback(draw, &command);
+						continue;
+					}
+
+					GuiCommand out;
+					out.ClipMinX = (command.ClipRect.x - origin.x) * scale.x;
+					out.ClipMinY = (command.ClipRect.y - origin.y) * scale.y;
+					out.ClipMaxX = (command.ClipRect.z - origin.x) * scale.x;
+					out.ClipMaxY = (command.ClipRect.w - origin.y) * scale.y;
+					out.Texture = FromTextureId(command.TextureId);
+					out.IndexOffset = indexBase + command.IdxOffset;
+					out.IndexCount = command.ElemCount;
+					out.VertexOffset = command.VtxOffset;
+					list.Commands.push_back(out);
+				}
+			}
+
+			return list;
+		}
+
+		std::filesystem::path ExecutablePath()
+		{
+#if defined(__linux__)
+			std::error_code error;
+			const std::filesystem::path linked = std::filesystem::read_symlink("/proc/self/exe", error);
+			if (!error && !linked.empty())
+				return linked;
+#endif
+			const ApplicationSpec& spec = Application::Get().GetSpec();
+			if (spec.Argc > 0 && spec.Argv != nullptr && spec.Argv[0] != nullptr)
+			{
+				std::error_code error;
+				return std::filesystem::absolute(spec.Argv[0], error);
+			}
+			return {};
+		}
+
+		std::filesystem::path GuessRuntime()
+		{
+			std::filesystem::path runtime =
+				ExecutablePath().parent_path().parent_path() / "TensionRuntime" / "TensionRuntime";
+#if defined(_WIN32)
+			runtime += ".exe";
+#endif
+			return runtime;
+		}
+
+		bool EditedText(const char* label, std::string& text, bool multiline)
+		{
+			bool changed = false;
+			if (multiline)
+				changed = ImGui::InputTextMultiline(label, &text, ImVec2(-1.0f, 180.0f));
+			else
+				changed = ImGui::InputText(label, &text, ImGuiInputTextFlags_EnterReturnsTrue);
+			return changed || ImGui::IsItemDeactivatedAfterEdit();
+		}
+
+		void DragVector(const char* label, Vector3 value, auto&& apply)
+		{
+			float fields[3] = {value.x, value.y, value.z};
+			if (ImGui::DragFloat3(label, fields, 0.01f))
+				apply(Vector3(fields[0], fields[1], fields[2]));
+		}
+
+		ImGuiWindowFlags PanelFlags()
+		{
+			return ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoCollapse;
+		}
+
+		float StatusHeight()
+		{
+			return ImGui::GetFrameHeight() + ImGui::GetStyle().WindowPadding.y * 2.0f;
+		}
+
+	} // namespace
+
+	EditorInterface::EditorInterface()
+	{
+		m_Context = ImGui::CreateContext();
+		ImGui::SetCurrentContext(static_cast<ImGuiContext*>(m_Context));
+		ImGuiIO& io = ImGui::GetIO();
+		io.IniFilename = nullptr;
+		io.LogFilename = nullptr;
+		io.BackendFlags |= ImGuiBackendFlags_RendererHasVtxOffset;
+		ImGui::StyleColorsDark();
+		ImGuiStyle& style = ImGui::GetStyle();
+		style.WindowRounding = 0.0f;
+		style.FrameRounding = 2.0f;
+		style.Colors[ImGuiCol_WindowBg] = ImVec4(0.11f, 0.11f, 0.12f, 1.0f);
+
+		unsigned char* pixels = nullptr;
+		int width = 0;
+		int height = 0;
+		io.Fonts->GetTexDataAsRGBA32(&pixels, &width, &height);
+		if (pixels != nullptr && width > 0 && height > 0)
+		{
+			const std::size_t bytes = static_cast<std::size_t>(width) * static_cast<std::size_t>(height) * 4;
+			m_FontPixels.assign(pixels, pixels + bytes);
+			m_FontTexture.Rgba = m_FontPixels.data();
+			m_FontTexture.Width = static_cast<std::uint32_t>(width);
+			m_FontTexture.Height = static_cast<std::uint32_t>(height);
+			io.Fonts->SetTexID(ToTextureId(&m_FontTexture));
+		}
+	}
+
+	EditorInterface::~EditorInterface()
+	{
+		if (m_Context == nullptr)
+			return;
+
+		ImGui::SetCurrentContext(static_cast<ImGuiContext*>(m_Context));
+		ImGui::DestroyContext(static_cast<ImGuiContext*>(m_Context));
+		m_Context = nullptr;
+	}
+
+	void EditorInterface::SetBrowser(const std::filesystem::path& directory)
+	{
+		std::error_code error;
+		m_BrowserDirectory = directory.empty() ? std::filesystem::current_path(error) : directory;
+		if (!std::filesystem::is_directory(m_BrowserDirectory, error))
+			m_BrowserDirectory = std::filesystem::current_path(error);
+
+		m_BrowserEntries.clear();
+		for (std::filesystem::directory_iterator entry(m_BrowserDirectory, error), end; !error && entry != end;
+			 entry.increment(error))
+		{
+			if (m_BrowserEntries.size() >= 400)
+				break;
+
+			const std::string name = entry->path().filename().string();
+			if (name.empty() || name[0] == '.')
+				continue;
+
+			BrowserEntry item;
+			item.Name = name;
+			item.Directory = entry->is_directory(error);
+			m_BrowserEntries.push_back(std::move(item));
+		}
+
+		std::sort(m_BrowserEntries.begin(), m_BrowserEntries.end(),
+				  [](const BrowserEntry& left, const BrowserEntry& right)
+				  {
+					  if (left.Directory != right.Directory)
+						  return left.Directory;
+					  return left.Name < right.Name;
+				  });
+	}
+
+	void EditorInterface::OpenPrompt(FilePrompt prompt, const EditorSession& session)
+	{
+		m_Prompt = prompt;
+		m_PromptError.clear();
+		std::filesystem::path start = session.GetAssetRoot();
+		if (!session.GetScenePath().empty())
+			start = session.GetScenePath().parent_path();
+		SetBrowser(start);
+		m_FileName = session.GetScenePath().empty() ? "scene.tscene" : session.GetScenePath().filename().string();
+		if (prompt == FilePrompt::ExportGame)
+			m_RuntimePath = GuessRuntime().string();
+	}
+
+	void EditorInterface::RequestNew(EditorSession& session)
+	{
+		if (session.IsPlaying())
+			return;
+		if (session.IsDirty())
+		{
+			m_Prompt = FilePrompt::ConfirmNew;
+			m_PromptError.clear();
+			return;
+		}
+
+		if (!session.NewScene())
+			m_PromptError = session.GetLastError();
+	}
+
+	void EditorInterface::RequestSave(EditorSession& session)
+	{
+		if (session.IsPlaying())
+			return;
+		if (session.GetScenePath().empty())
+		{
+			OpenPrompt(FilePrompt::SaveScene, session);
+			return;
+		}
+
+		if (!session.Save(session.GetScenePath()))
+			m_PromptError = session.GetLastError();
+	}
+
+	void EditorInterface::SyncFields(const EditorSession& session)
+	{
+		const Entity entity = session.GetSelection();
+		if (entity == m_FieldEntity)
+			return;
+
+		m_FieldEntity = entity;
+		m_Tag.clear();
+		m_MeshPath.clear();
+		m_ScriptName.clear();
+		m_Script.clear();
+		if (!session.GetScene().IsAlive(entity))
+			return;
+
+		m_Tag = session.GetScene().GetTag(entity);
+		if (const MeshComponent* mesh = session.GetScene().TryGetComponent<MeshComponent>(entity))
+			m_MeshPath = mesh->AssetPath;
+		if (const ScriptComponent* script = session.GetScene().TryGetComponent<ScriptComponent>(entity))
+		{
+			m_ScriptName = script->Name;
+			m_Script = script->Source;
+		}
+	}
+
+	void EditorInterface::DrawMenus(EditorSession& session)
+	{
+		if (!ImGui::BeginMainMenuBar())
+			return;
+
+		if (ImGui::BeginMenu("File"))
+		{
+			const bool editing = !session.IsPlaying();
+			if (ImGui::MenuItem("New Scene", "Ctrl+N", false, editing))
+				RequestNew(session);
+			if (ImGui::MenuItem("Open...", "Ctrl+O", false, editing))
+				OpenPrompt(FilePrompt::OpenScene, session);
+			if (ImGui::MenuItem("Save", "Ctrl+S", false, editing))
+				RequestSave(session);
+			if (ImGui::MenuItem("Save As...", nullptr, false, editing))
+				OpenPrompt(FilePrompt::SaveScene, session);
+			if (ImGui::MenuItem("Export Runtime...", nullptr, false, editing))
+				OpenPrompt(FilePrompt::ExportGame, session);
+			ImGui::Separator();
+			if (ImGui::MenuItem("Quit"))
+				Application::Get().Close();
+			ImGui::EndMenu();
+		}
+
+		if (ImGui::BeginMenu("Scene"))
+		{
+			if (ImGui::MenuItem("Play", nullptr, false, !session.IsPlaying()))
+				session.EnterPlay();
+			if (ImGui::MenuItem("Stop", nullptr, false, session.IsPlaying()))
+				session.StopPlay();
+			ImGui::EndMenu();
+		}
+
+		ImGui::EndMainMenuBar();
+	}
+
+	void EditorInterface::DrawHierarchy(EditorSession& session)
+	{
+		const ImGuiViewport* view = ImGui::GetMainViewport();
+		const float menu = ImGui::GetFrameHeight();
+		const float status = StatusHeight();
+		const float width = std::max(220.0f, view->Size.x * 0.18f);
+		const float body = std::max(1.0f, view->Size.y - menu - status);
+		ImGui::SetNextWindowPos(ImVec2(view->Pos.x, view->Pos.y + menu));
+		ImGui::SetNextWindowSize(ImVec2(width, body));
+		ImGui::Begin("Hierarchy", nullptr, PanelFlags());
+
+		ImGui::BeginDisabled(session.IsPlaying());
+		if (ImGui::Button("Create Entity"))
+			session.CreateEntity("Entity");
+		ImGui::SameLine();
+		if (ImGui::Button("Delete"))
+			session.DestroySelection();
+		ImGui::EndDisabled();
+
+		const Scene& scene = session.GetScene();
+		for (const Entity entity : scene.GetEntities())
+		{
+			ImGui::PushID(static_cast<int>(entity.Index));
+			const std::string label =
+				scene.IsPrefab(entity) ? "Prefab: " + scene.GetPrefabName(entity) : scene.GetTag(entity);
+			if (ImGui::Selectable(label.c_str(), entity == session.GetSelection()))
+				session.Select(entity);
+			ImGui::PopID();
+		}
+
+		ImGui::End();
+	}
+
+	void EditorInterface::DrawViewport(EditorSession& session)
+	{
+		const ImGuiViewport* view = ImGui::GetMainViewport();
+		const float menu = ImGui::GetFrameHeight();
+		const float status = StatusHeight();
+		const float left = std::max(220.0f, view->Size.x * 0.18f);
+		const float right = std::max(280.0f, view->Size.x * 0.24f);
+		const float width = std::max(1.0f, view->Size.x - left - right);
+		const float body = std::max(1.0f, view->Size.y - menu - status);
+		ImGui::SetNextWindowPos(ImVec2(view->Pos.x + left, view->Pos.y + menu));
+		ImGui::SetNextWindowSize(ImVec2(width, body));
+		ImGui::Begin("Viewport", nullptr, PanelFlags());
+
+		const ViewportTool tool = session.GetViewport().GetTool();
+		if (ImGui::RadioButton("Translate", tool == ViewportTool::Translate))
+			session.GetViewport().SetTool(ViewportTool::Translate);
+		ImGui::SameLine();
+		if (ImGui::RadioButton("Rotate", tool == ViewportTool::Rotate))
+			session.GetViewport().SetTool(ViewportTool::Rotate);
+		ImGui::SameLine();
+		if (ImGui::RadioButton("Scale", tool == ViewportTool::Scale))
+			session.GetViewport().SetTool(ViewportTool::Scale);
+
+		const ImVec2 origin = ImGui::GetCursorScreenPos();
+		const ImVec2 available = ImGui::GetContentRegionAvail();
+		const int pictureWidth = std::max(1, static_cast<int>(available.x));
+		const int pictureHeight = std::max(1, static_cast<int>(available.y));
+		const ImVec2 mouse = ImGui::GetIO().MousePos;
+		const bool blocked = ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopup);
+		const bool inside = !blocked && mouse.x >= origin.x && mouse.y >= origin.y &&
+							mouse.x < origin.x + static_cast<float>(pictureWidth) &&
+							mouse.y < origin.y + static_cast<float>(pictureHeight);
+		const bool pressLeft = ImGui::IsMouseClicked(ImGuiMouseButton_Left) && inside;
+		const bool pressRight = ImGui::IsMouseClicked(ImGuiMouseButton_Right) && inside;
+		const bool pressMiddle = ImGui::IsMouseClicked(ImGuiMouseButton_Middle) && inside;
+		if (pressLeft || pressRight || pressMiddle)
+			m_Dragging = true;
+
+		ViewportPointer pointer;
+		pointer.X = mouse.x - origin.x;
+		pointer.Y = mouse.y - origin.y;
+		pointer.LeftDown = ImGui::IsMouseDown(ImGuiMouseButton_Left);
+		pointer.RightDown = ImGui::IsMouseDown(ImGuiMouseButton_Right);
+		pointer.MiddleDown = ImGui::IsMouseDown(ImGuiMouseButton_Middle);
+		pointer.LeftPressed = pressLeft;
+		pointer.RightPressed = pressRight;
+		pointer.MiddlePressed = pressMiddle;
+		pointer.Scroll = inside ? ImGui::GetIO().MouseWheel : 0.0f;
+		if (inside || m_Dragging)
+		{
+			session.SetViewportSize(static_cast<std::uint32_t>(pictureWidth),
+									static_cast<std::uint32_t>(pictureHeight));
+			session.ApplyViewportPointer(pointer);
+		}
+		if (!pointer.LeftDown && !pointer.RightDown && !pointer.MiddleDown)
+			m_Dragging = false;
+
+		session.SetViewportSize(static_cast<std::uint32_t>(pictureWidth), static_cast<std::uint32_t>(pictureHeight));
+		std::string worldError;
+		const RenderWorld world = session.BuildRenderWorld(worldError);
+		m_Picture.resize(static_cast<std::size_t>(pictureWidth) * static_cast<std::size_t>(pictureHeight) * 4);
+		m_PictureTexture.Rgba = m_Picture.data();
+		m_PictureTexture.Width = static_cast<std::uint32_t>(pictureWidth);
+		m_PictureTexture.Height = static_cast<std::uint32_t>(pictureHeight);
+		ViewportPicture::Draw(session.GetViewport(), session.GetScene(), world, m_Picture.data(),
+							  m_PictureTexture.Width, m_PictureTexture.Height);
+		ImGui::Image(ToTextureId(&m_PictureTexture),
+					 ImVec2(static_cast<float>(pictureWidth), static_cast<float>(pictureHeight)));
+		if (!worldError.empty())
+			ImGui::TextUnformatted(worldError.c_str());
+
+		ImGui::End();
+	}
+
+	void EditorInterface::DrawInspector(EditorSession& session)
+	{
+		SyncFields(session);
+		const ImGuiViewport* view = ImGui::GetMainViewport();
+		const float menu = ImGui::GetFrameHeight();
+		const float status = StatusHeight();
+		const float right = std::max(280.0f, view->Size.x * 0.24f);
+		const float body = std::max(1.0f, view->Size.y - menu - status);
+		ImGui::SetNextWindowPos(ImVec2(view->Pos.x + view->Size.x - right, view->Pos.y + menu));
+		ImGui::SetNextWindowSize(ImVec2(right, body));
+		ImGui::Begin("Inspector", nullptr, PanelFlags());
+
+		Scene& scene = session.GetScene();
+		ImGui::BeginDisabled(session.IsPlaying());
+		Vector3 gravity = scene.GetGravity();
+		DragVector("Gravity", gravity, [&session](Vector3 value) { session.SetGravity(value); });
+
+		const Entity entity = session.GetSelection();
+		if (!scene.IsAlive(entity))
+		{
+			ImGui::TextUnformatted("No entity selected");
+			ImGui::EndDisabled();
+			ImGui::End();
+			return;
+		}
+
+		ImGui::Separator();
+		if (EditedText("Name", m_Tag, false))
+			session.SetTag(m_Tag);
+
+		DragVector("Translation", scene.GetTranslation(entity),
+				   [&session](Vector3 value) { session.SetTranslation(value); });
+		const Vector3 euler = scene.GetRotationEuler(entity);
+		float degrees[3] = {glm::degrees(euler.x), glm::degrees(euler.y), glm::degrees(euler.z)};
+		if (ImGui::DragFloat3("Rotation", degrees, 0.5f))
+		{
+			session.SetRotationEuler(
+				Vector3(glm::radians(degrees[0]), glm::radians(degrees[1]), glm::radians(degrees[2])));
+		}
+		DragVector("Scale", scene.GetScale(entity), [&session](Vector3 value) { session.SetScale(value); });
+
+		ImGui::Separator();
+		if (EditedText("Mesh", m_MeshPath, false))
+			session.SetMesh(m_MeshPath);
+		if (scene.HasComponent<MeshComponent>(entity) && ImGui::Button("Remove Mesh"))
+		{
+			session.RemoveMesh();
+			m_MeshPath.clear();
+		}
+
+		MaterialComponent material;
+		if (const MaterialComponent* existing = scene.TryGetComponent<MaterialComponent>(entity))
+			material = *existing;
+		float color[4] = {material.BaseColorFactor.x, material.BaseColorFactor.y, material.BaseColorFactor.z,
+						  material.BaseColorFactor.w};
+		float emissive[3] = {material.EmissiveFactor.x, material.EmissiveFactor.y, material.EmissiveFactor.z};
+		bool materialChanged = ImGui::ColorEdit4("Base Color", color);
+		materialChanged = ImGui::DragFloat("Metallic", &material.MetallicFactor, 0.01f, 0.0f, 1.0f) || materialChanged;
+		materialChanged =
+			ImGui::DragFloat("Roughness", &material.RoughnessFactor, 0.01f, 0.0f, 1.0f) || materialChanged;
+		materialChanged = ImGui::DragFloat3("Emissive", emissive, 0.01f) || materialChanged;
+		if (materialChanged)
+		{
+			material.BaseColorFactor = Vector4(color[0], color[1], color[2], color[3]);
+			material.EmissiveFactor = Vector3(emissive[0], emissive[1], emissive[2]);
+			session.SetMaterial(material);
+		}
+		if (scene.HasComponent<MaterialComponent>(entity) && ImGui::Button("Remove Material"))
+			session.RemoveMaterial();
+
+		ImGui::Separator();
+		if (const RigidBodyComponent* rigid = scene.TryGetComponent<RigidBodyComponent>(entity))
+		{
+			const char* types[] = {"Static", "Kinematic", "Dynamic"};
+			int type = static_cast<int>(rigid->Type);
+			if (ImGui::Combo("Body Type", &type, types, 3))
+				session.AddRigidBody(static_cast<BodyType>(type));
+			float mass = rigid->Mass;
+			if (ImGui::DragFloat("Mass", &mass, 0.01f, 0.0f, 100000.0f))
+				session.SetMass(mass);
+			float linear = rigid->LinearDamping;
+			float angular = rigid->AngularDamping;
+			if (ImGui::DragFloat("Linear Damping", &linear, 0.01f, 0.0f, 100.0f))
+				session.SetDamping(linear, rigid->AngularDamping);
+			if (ImGui::DragFloat("Angular Damping", &angular, 0.01f, 0.0f, 100.0f))
+				session.SetDamping(rigid->LinearDamping, angular);
+			bool gravityEnabled = rigid->GravityEnabled;
+			if (ImGui::Checkbox("Gravity", &gravityEnabled))
+				session.SetGravityEnabled(gravityEnabled);
+			bool locked = rigid->RotationLocked;
+			if (ImGui::Checkbox("Lock Rotation", &locked))
+				session.SetRotationLocked(locked);
+			DragVector("Linear Velocity", rigid->LinearVelocity,
+					   [&session](Vector3 value) { session.SetLinearVelocity(value); });
+			DragVector("Angular Velocity", rigid->AngularVelocity,
+					   [&session](Vector3 value) { session.SetAngularVelocity(value); });
+			if (ImGui::Button("Remove Rigid Body"))
+				session.RemoveRigidBody();
+		}
+		else if (ImGui::Button("Add Rigid Body"))
+			session.AddRigidBody(BodyType::Dynamic);
+
+		ImGui::Separator();
+		if (BoxColliderComponent* box = scene.TryGetComponent<BoxColliderComponent>(entity))
+		{
+			DragVector("Box Half Extents", box->HalfExtents,
+					   [&session, box](Vector3 value)
+					   {
+						   BoxColliderComponent updated = *box;
+						   updated.HalfExtents = value;
+						   session.SetBoxCollider(updated);
+					   });
+			DragVector("Box Offset", box->Offset,
+					   [&session, box](Vector3 value)
+					   {
+						   BoxColliderComponent updated = *box;
+						   updated.Offset = value;
+						   session.SetBoxCollider(updated);
+					   });
+		}
+		else if (ImGui::Button("Add Box Collider"))
+			session.SetBoxCollider({});
+
+		if (SphereColliderComponent* sphere = scene.TryGetComponent<SphereColliderComponent>(entity))
+		{
+			float radius = sphere->Radius;
+			if (ImGui::DragFloat("Sphere Radius", &radius, 0.01f, 0.0f, 1000.0f))
+			{
+				SphereColliderComponent updated = *sphere;
+				updated.Radius = radius;
+				session.SetSphereCollider(updated);
+			}
+		}
+		else if (ImGui::Button("Add Sphere Collider"))
+			session.SetSphereCollider({});
+
+		if (CapsuleColliderComponent* capsule = scene.TryGetComponent<CapsuleColliderComponent>(entity))
+		{
+			float radius = capsule->Radius;
+			float height = capsule->Height;
+			if (ImGui::DragFloat("Capsule Radius", &radius, 0.01f, 0.0f, 1000.0f))
+			{
+				CapsuleColliderComponent updated = *capsule;
+				updated.Radius = radius;
+				session.SetCapsuleCollider(updated);
+			}
+			if (ImGui::DragFloat("Capsule Height", &height, 0.01f, 0.0f, 1000.0f))
+			{
+				CapsuleColliderComponent updated = *capsule;
+				updated.Height = height;
+				session.SetCapsuleCollider(updated);
+			}
+		}
+		else if (ImGui::Button("Add Capsule Collider"))
+			session.SetCapsuleCollider({});
+
+		const bool hasCollider = scene.HasComponent<BoxColliderComponent>(entity) ||
+								 scene.HasComponent<SphereColliderComponent>(entity) ||
+								 scene.HasComponent<CapsuleColliderComponent>(entity);
+		if (hasCollider)
+		{
+			float friction = 0.5f;
+			float restitution = 0.0f;
+			bool trigger = false;
+			if (const BoxColliderComponent* box = scene.TryGetComponent<BoxColliderComponent>(entity))
+			{
+				friction = box->Friction;
+				restitution = box->Restitution;
+				trigger = box->IsTrigger;
+			}
+			else if (const SphereColliderComponent* sphere = scene.TryGetComponent<SphereColliderComponent>(entity))
+			{
+				friction = sphere->Friction;
+				restitution = sphere->Restitution;
+				trigger = sphere->IsTrigger;
+			}
+			else if (const CapsuleColliderComponent* capsule = scene.TryGetComponent<CapsuleColliderComponent>(entity))
+			{
+				friction = capsule->Friction;
+				restitution = capsule->Restitution;
+				trigger = capsule->IsTrigger;
+			}
+			if (ImGui::DragFloat("Friction", &friction, 0.01f, 0.0f, 100.0f))
+				session.SetFriction(friction);
+			if (ImGui::DragFloat("Restitution", &restitution, 0.01f, 0.0f, 1.0f))
+				session.SetRestitution(restitution);
+			if (ImGui::Checkbox("Trigger", &trigger))
+				session.SetTrigger(trigger);
+			if (ImGui::Button("Remove Colliders"))
+				session.RemoveColliders();
+		}
+
+		ImGui::Separator();
+		if (EditedText("Script Name", m_ScriptName, false) && scene.HasComponent<ScriptComponent>(entity))
+			session.SetScriptName(m_ScriptName);
+		ImGui::TextUnformatted("Script");
+		ImGui::InputTextMultiline("##ScriptSource", &m_Script, ImVec2(-1.0f, 180.0f));
+		if (ImGui::Button("Apply Script"))
+		{
+			if (m_Script.empty())
+				session.RemoveScript();
+			else if (session.SetScript(m_Script))
+				session.SetScriptName(m_ScriptName);
+		}
+		ImGui::SameLine();
+		if (scene.HasComponent<ScriptComponent>(entity) && ImGui::Button("Remove Script"))
+		{
+			session.RemoveScript();
+			m_Script.clear();
+			m_ScriptName.clear();
+		}
+
+		ImGui::EndDisabled();
+		ImGui::End();
+	}
+
+	void EditorInterface::DrawStatus(EditorSession& session, std::string_view deviceStatus)
+	{
+		const ImGuiViewport* view = ImGui::GetMainViewport();
+		const float status = StatusHeight();
+		ImGui::SetNextWindowPos(ImVec2(view->Pos.x, view->Pos.y + view->Size.y - status));
+		ImGui::SetNextWindowSize(ImVec2(view->Size.x, status));
+		ImGui::Begin("Status", nullptr, PanelFlags() | ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoScrollbar);
+
+		if (!session.IsPlaying())
+		{
+			if (ImGui::Button("Play"))
+				session.EnterPlay();
+		}
+		else if (ImGui::Button("Stop"))
+			session.StopPlay();
+		ImGui::SameLine();
+		ImGui::TextUnformatted(session.IsPlaying() ? "Playing" : "Editing");
+		ImGui::SameLine();
+		const std::string sceneName =
+			session.GetScenePath().empty() ? "Untitled" : session.GetScenePath().filename().string();
+		ImGui::Text("%s%s", sceneName.c_str(), session.IsDirty() ? " *" : "");
+		ImGui::SameLine();
+		ImGui::TextUnformatted("Viewport is drawn on the CPU.");
+		ImGui::SameLine();
+		ImGui::TextUnformatted(deviceStatus.data(), deviceStatus.data() + deviceStatus.size());
+		if (!session.GetLastError().empty())
+		{
+			ImGui::SameLine();
+			ImGui::TextColored(ImVec4(1.0f, 0.45f, 0.35f, 1.0f), "%s", session.GetLastError().c_str());
+		}
+
+		ImGui::End();
+	}
+
+	void EditorInterface::DrawPrompt(EditorSession& session)
+	{
+		if (m_Prompt == FilePrompt::None)
+			return;
+
+		const ImGuiViewport* view = ImGui::GetMainViewport();
+		const char* title = "Scene";
+		if (m_Prompt == FilePrompt::ConfirmNew)
+			title = "New Scene";
+		else if (m_Prompt == FilePrompt::OpenScene)
+			title = "Open Scene";
+		else if (m_Prompt == FilePrompt::SaveScene)
+			title = "Save Scene";
+		else if (m_Prompt == FilePrompt::ExportGame)
+			title = "Export Runtime";
+
+		ImGui::SetNextWindowPos(ImVec2(view->Pos.x + view->Size.x * 0.5f, view->Pos.y + view->Size.y * 0.5f),
+								ImGuiCond_Always, ImVec2(0.5f, 0.5f));
+		ImGui::SetNextWindowSize(ImVec2(560.0f, m_Prompt == FilePrompt::ConfirmNew ? 140.0f : 460.0f),
+								 ImGuiCond_Always);
+		ImGui::Begin(title, nullptr, ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoResize);
+
+		if (m_Prompt == FilePrompt::ConfirmNew)
+		{
+			ImGui::TextUnformatted("Discard unsaved changes?");
+			if (ImGui::Button("Discard"))
+			{
+				m_Prompt = FilePrompt::None;
+				if (!session.NewScene())
+					m_PromptError = session.GetLastError();
+			}
+			ImGui::SameLine();
+			if (ImGui::Button("Cancel"))
+				m_Prompt = FilePrompt::None;
+			ImGui::End();
+			return;
+		}
+
+		std::string directory = m_BrowserDirectory.string();
+		if (ImGui::InputText("Directory", &directory, ImGuiInputTextFlags_EnterReturnsTrue))
+			SetBrowser(directory);
+		if (ImGui::Button("Up"))
+			SetBrowser(m_BrowserDirectory.parent_path());
+
+		ImGui::BeginChild("Entries", ImVec2(0.0f, 240.0f), ImGuiChildFlags_Border);
+		for (const BrowserEntry& entry : m_BrowserEntries)
+		{
+			const std::string label = entry.Directory ? entry.Name + "/" : entry.Name;
+			if (!ImGui::Selectable(label.c_str()))
+				continue;
+
+			const std::filesystem::path path = m_BrowserDirectory / entry.Name;
+			if (entry.Directory)
+				SetBrowser(path);
+			else
+				m_FileName = entry.Name;
+		}
+		ImGui::EndChild();
+
+		if (m_Prompt != FilePrompt::ExportGame)
+			ImGui::InputText("File", &m_FileName);
+		else
+			ImGui::InputText("Runtime", &m_RuntimePath);
+
+		if (!m_PromptError.empty())
+			ImGui::TextColored(ImVec4(1.0f, 0.45f, 0.35f, 1.0f), "%s", m_PromptError.c_str());
+
+		if (m_Prompt == FilePrompt::OpenScene && ImGui::Button("Open"))
+		{
+			const std::filesystem::path path = m_BrowserDirectory / m_FileName;
+			if (session.Load(path))
+				m_Prompt = FilePrompt::None;
+			else
+				m_PromptError = session.GetLastError();
+		}
+		if (m_Prompt == FilePrompt::SaveScene && ImGui::Button("Save"))
+		{
+			std::filesystem::path path = m_BrowserDirectory / m_FileName;
+			if (path.extension() != ".tscene")
+				path += ".tscene";
+			if (session.Save(path))
+				m_Prompt = FilePrompt::None;
+			else
+				m_PromptError = session.GetLastError();
+		}
+		if (m_Prompt == FilePrompt::ExportGame && ImGui::Button("Export"))
+		{
+			if (session.ExportRuntime(m_BrowserDirectory, m_RuntimePath))
+				m_Prompt = FilePrompt::None;
+			else
+				m_PromptError = session.GetLastError();
+		}
+		ImGui::SameLine();
+		if (ImGui::Button("Cancel"))
+			m_Prompt = FilePrompt::None;
+
+		ImGui::End();
+	}
+
+	void EditorInterface::ApplyShortcuts(EditorSession& session)
+	{
+		const ImGuiIO& io = ImGui::GetIO();
+		if (io.KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_S))
+			RequestSave(session);
+		if (io.KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_O) && !session.IsPlaying())
+			OpenPrompt(FilePrompt::OpenScene, session);
+		if (io.KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_N) && !session.IsPlaying())
+			RequestNew(session);
+		if (io.WantTextInput)
+			return;
+
+		if (ImGui::IsKeyPressed(ImGuiKey_Delete))
+			session.DestroySelection();
+		if (ImGui::IsKeyPressed(ImGuiKey_W))
+			session.GetViewport().SetTool(ViewportTool::Translate);
+		if (ImGui::IsKeyPressed(ImGuiKey_E))
+			session.GetViewport().SetTool(ViewportTool::Rotate);
+		if (ImGui::IsKeyPressed(ImGuiKey_R))
+			session.GetViewport().SetTool(ViewportTool::Scale);
+	}
+
+	void EditorInterface::Draw(EditorSession& session, std::string_view deviceStatus)
+	{
+		ImGui::SetCurrentContext(static_cast<ImGuiContext*>(m_Context));
+		DrawMenus(session);
+		DrawHierarchy(session);
+		DrawViewport(session);
+		DrawInspector(session);
+		DrawStatus(session, deviceStatus);
+		DrawPrompt(session);
+		ApplyShortcuts(session);
+	}
+
+	void EditorInterface::DrawFrame(EditorSession& session, Window& window, std::string_view deviceStatus)
+	{
+		ImGui::SetCurrentContext(static_cast<ImGuiContext*>(m_Context));
+		if (window.GetLogicalWidth() == 0 || window.GetLogicalHeight() == 0 || window.GetWidth() == 0 ||
+			window.GetHeight() == 0)
+			return;
+
+		ImGuiIO& io = ImGui::GetIO();
+		const float logicalWidth = static_cast<float>(window.GetLogicalWidth());
+		const float logicalHeight = static_cast<float>(window.GetLogicalHeight());
+		const float framebufferWidth = static_cast<float>(window.GetWidth());
+		const float framebufferHeight = static_cast<float>(window.GetHeight());
+		io.DisplaySize = ImVec2(logicalWidth, logicalHeight);
+		io.DisplayFramebufferScale = ImVec2(framebufferWidth / logicalWidth, framebufferHeight / logicalHeight);
+
+		const WindowCursor cursor = window.GetCursor();
+		if (cursor.Inside)
+			io.AddMousePosEvent(cursor.X, cursor.Y);
+		else
+			io.AddMousePosEvent(-100000.0f, -100000.0f);
+
+		std::vector<WindowInputEvent> events;
+		window.ConsumeInput(events);
+		for (const WindowInputEvent& event : events)
+		{
+			switch (event.Kind)
+			{
+				case WindowInputEvent::Type::MouseButton:
+					io.AddMouseButtonEvent(ToImGuiButton(event.Button), event.Down);
+					break;
+				case WindowInputEvent::Type::Key:
+					io.AddKeyEvent(ToImGuiKey(event.Key), event.Down);
+					break;
+				case WindowInputEvent::Type::Text:
+					io.AddInputCharacter(event.Character);
+					break;
+				case WindowInputEvent::Type::Scroll:
+					io.AddMouseWheelEvent(event.ScrollX, event.ScrollY);
+					break;
+			}
+		}
+
+		io.AddKeyEvent(ImGuiMod_Ctrl,
+					   window.IsKeyDown(WindowKey::LeftControl) || window.IsKeyDown(WindowKey::RightControl));
+		io.AddKeyEvent(ImGuiMod_Shift,
+					   window.IsKeyDown(WindowKey::LeftShift) || window.IsKeyDown(WindowKey::RightShift));
+		io.AddKeyEvent(ImGuiMod_Alt, window.IsKeyDown(WindowKey::LeftAlt) || window.IsKeyDown(WindowKey::RightAlt));
+		io.AddKeyEvent(ImGuiMod_Super,
+					   window.IsKeyDown(WindowKey::LeftSuper) || window.IsKeyDown(WindowKey::RightSuper));
+
+		std::string title = "Tension Editor - ";
+		title += session.GetScenePath().empty() ? "Untitled" : session.GetScenePath().filename().string();
+		if (session.IsDirty())
+			title += " *";
+		if (session.IsPlaying())
+			title += " (Play)";
+		window.SetTitle(title);
+
+		ImGui::NewFrame();
+		Draw(session, deviceStatus);
+		ImGui::Render();
+
+		const auto pixels = static_cast<std::size_t>(window.GetWidth()) * static_cast<std::size_t>(window.GetHeight());
+		m_Frame.assign(pixels * 4, 255);
+		for (std::size_t index = 0; index < pixels; ++index)
+		{
+			m_Frame[index * 4 + 0] = 24;
+			m_Frame[index * 4 + 1] = 24;
+			m_Frame[index * 4 + 2] = 26;
+		}
+
+		const GuiDrawList list = FromImGui(ImGui::GetDrawData());
+		RasterizeGuiDrawList(list, m_Frame.data(), window.GetWidth(), window.GetHeight());
+		if (!window.PresentPixels(m_Frame.data(), window.GetWidth(), window.GetHeight()) && !m_PresentFailed)
+		{
+			m_PresentFailed = true;
+			TN_WARN("Editor window did not present the interface");
+		}
+	}
+
+} // namespace Tension::Editor

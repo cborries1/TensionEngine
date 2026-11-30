@@ -55,6 +55,12 @@ namespace Tension::Editor
 		return true;
 	}
 
+	bool EditorSession::Edited()
+	{
+		m_Dirty = true;
+		return Succeed();
+	}
+
 	bool EditorSession::RequireEdit()
 	{
 		if (m_Playing)
@@ -140,7 +146,7 @@ namespace Tension::Editor
 		}
 
 		m_Viewport.Select(entity);
-		Succeed();
+		Edited();
 		return entity;
 	}
 
@@ -167,7 +173,7 @@ namespace Tension::Editor
 		}
 
 		m_Viewport.Select(entity);
-		Succeed();
+		Edited();
 		return entity;
 	}
 
@@ -203,7 +209,7 @@ namespace Tension::Editor
 		const Entity entity = m_Viewport.GetSelection();
 		m_Scene.DestroyEntity(entity);
 		m_Viewport.ClearSelection();
-		return Succeed();
+		return Edited();
 	}
 
 	bool EditorSession::SetTag(std::string tag)
@@ -211,7 +217,7 @@ namespace Tension::Editor
 		if (!RequireEdit() || !RequireSelection())
 			return false;
 		m_Scene.SetTag(m_Viewport.GetSelection(), std::move(tag));
-		return Succeed();
+		return Edited();
 	}
 
 	bool EditorSession::SetTransform(Vector3 translation, Vector3 eulerRadians, Vector3 scale)
@@ -230,7 +236,7 @@ namespace Tension::Editor
 		if (!Finite(translation))
 			return Fail("Translation is not finite");
 		m_Scene.SetTranslation(m_Viewport.GetSelection(), translation);
-		return Succeed();
+		return Edited();
 	}
 
 	bool EditorSession::SetRotationEuler(Vector3 eulerRadians)
@@ -240,7 +246,7 @@ namespace Tension::Editor
 		if (!Finite(eulerRadians))
 			return Fail("Rotation is not finite");
 		m_Scene.SetRotationEuler(m_Viewport.GetSelection(), eulerRadians);
-		return Succeed();
+		return Edited();
 	}
 
 	bool EditorSession::SetScale(Vector3 scale)
@@ -250,7 +256,7 @@ namespace Tension::Editor
 		if (!Finite(scale))
 			return Fail("Scale is not finite");
 		m_Scene.SetScale(m_Viewport.GetSelection(), scale);
-		return Succeed();
+		return Edited();
 	}
 
 	bool EditorSession::AddRigidBody(BodyType type)
@@ -258,7 +264,7 @@ namespace Tension::Editor
 		if (!RequireEdit() || !RequireSelection())
 			return false;
 		m_Scene.AddRigidBody(m_Viewport.GetSelection(), type);
-		return Succeed();
+		return Edited();
 	}
 
 	bool EditorSession::SetMass(float mass)
@@ -270,7 +276,7 @@ namespace Tension::Editor
 		if (m_Scene.TryGetComponent<RigidBodyComponent>(m_Viewport.GetSelection()) == nullptr)
 			return Fail("Entity has no rigid body");
 		m_Scene.SetMass(m_Viewport.GetSelection(), mass);
-		return Succeed();
+		return Edited();
 	}
 
 	bool EditorSession::SetDamping(float linear, float angular)
@@ -283,7 +289,7 @@ namespace Tension::Editor
 			return Fail("Entity has no rigid body");
 		m_Scene.SetLinearDamping(m_Viewport.GetSelection(), linear);
 		m_Scene.SetAngularDamping(m_Viewport.GetSelection(), angular);
-		return Succeed();
+		return Edited();
 	}
 
 	bool EditorSession::SetGravityEnabled(bool enabled)
@@ -293,7 +299,7 @@ namespace Tension::Editor
 		if (m_Scene.TryGetComponent<RigidBodyComponent>(m_Viewport.GetSelection()) == nullptr)
 			return Fail("Entity has no rigid body");
 		m_Scene.SetGravityEnabled(m_Viewport.GetSelection(), enabled);
-		return Succeed();
+		return Edited();
 	}
 
 	bool EditorSession::SetRotationLocked(bool locked)
@@ -303,7 +309,7 @@ namespace Tension::Editor
 		if (m_Scene.TryGetComponent<RigidBodyComponent>(m_Viewport.GetSelection()) == nullptr)
 			return Fail("Entity has no rigid body");
 		m_Scene.SetRotationLocked(m_Viewport.GetSelection(), locked);
-		return Succeed();
+		return Edited();
 	}
 
 	bool EditorSession::SetLinearVelocity(Vector3 velocity)
@@ -315,7 +321,7 @@ namespace Tension::Editor
 		if (m_Scene.TryGetComponent<RigidBodyComponent>(m_Viewport.GetSelection()) == nullptr)
 			return Fail("Entity has no rigid body");
 		m_Scene.SetLinearVelocity(m_Viewport.GetSelection(), velocity);
-		return Succeed();
+		return Edited();
 	}
 
 	bool EditorSession::SetAngularVelocity(Vector3 velocity)
@@ -327,7 +333,7 @@ namespace Tension::Editor
 		if (m_Scene.TryGetComponent<RigidBodyComponent>(m_Viewport.GetSelection()) == nullptr)
 			return Fail("Entity has no rigid body");
 		m_Scene.SetAngularVelocity(m_Viewport.GetSelection(), velocity);
-		return Succeed();
+		return Edited();
 	}
 
 	bool EditorSession::SetBoxCollider(BoxColliderComponent collider)
@@ -335,7 +341,7 @@ namespace Tension::Editor
 		if (!RequireEdit() || !RequireSelection())
 			return false;
 		m_Scene.SetBoxCollider(m_Viewport.GetSelection(), std::move(collider));
-		return Succeed();
+		return Edited();
 	}
 
 	bool EditorSession::SetSphereCollider(SphereColliderComponent collider)
@@ -343,7 +349,7 @@ namespace Tension::Editor
 		if (!RequireEdit() || !RequireSelection())
 			return false;
 		m_Scene.SetSphereCollider(m_Viewport.GetSelection(), std::move(collider));
-		return Succeed();
+		return Edited();
 	}
 
 	bool EditorSession::SetCapsuleCollider(CapsuleColliderComponent collider)
@@ -351,7 +357,7 @@ namespace Tension::Editor
 		if (!RequireEdit() || !RequireSelection())
 			return false;
 		m_Scene.SetCapsuleCollider(m_Viewport.GetSelection(), std::move(collider));
-		return Succeed();
+		return Edited();
 	}
 
 	bool EditorSession::SetFriction(float friction)
@@ -383,7 +389,7 @@ namespace Tension::Editor
 			capsule->Friction = friction;
 			m_Scene.SetCapsuleCollider(entity, *capsule);
 		}
-		return Succeed();
+		return Edited();
 	}
 
 	bool EditorSession::SetRestitution(float restitution)
@@ -415,7 +421,7 @@ namespace Tension::Editor
 			capsule->Restitution = restitution;
 			m_Scene.SetCapsuleCollider(entity, *capsule);
 		}
-		return Succeed();
+		return Edited();
 	}
 
 	bool EditorSession::SetTrigger(bool trigger)
@@ -445,7 +451,7 @@ namespace Tension::Editor
 			capsule->IsTrigger = trigger;
 			m_Scene.SetCapsuleCollider(entity, *capsule);
 		}
-		return Succeed();
+		return Edited();
 	}
 
 	bool EditorSession::RemoveRigidBody()
@@ -453,7 +459,7 @@ namespace Tension::Editor
 		if (!RequireEdit() || !RequireSelection())
 			return false;
 		m_Scene.RemoveComponent<RigidBodyComponent>(m_Viewport.GetSelection());
-		return Succeed();
+		return Edited();
 	}
 
 	bool EditorSession::RemoveColliders()
@@ -464,15 +470,35 @@ namespace Tension::Editor
 		m_Scene.RemoveComponent<BoxColliderComponent>(entity);
 		m_Scene.RemoveComponent<SphereColliderComponent>(entity);
 		m_Scene.RemoveComponent<CapsuleColliderComponent>(entity);
-		return Succeed();
+		return Edited();
 	}
 
 	bool EditorSession::SetScript(std::string source)
 	{
 		if (!RequireEdit() || !RequireSelection())
 			return false;
-		m_Scene.SetScript(m_Viewport.GetSelection(), std::move(source));
-		return Succeed();
+
+		const Entity entity = m_Viewport.GetSelection();
+		std::string name;
+		if (const ScriptComponent* existing = m_Scene.TryGetComponent<ScriptComponent>(entity))
+			name = existing->Name;
+		m_Scene.SetScript(entity, std::move(source));
+		if (ScriptComponent* script = m_Scene.TryGetComponent<ScriptComponent>(entity))
+			script->Name = std::move(name);
+		return Edited();
+	}
+
+	bool EditorSession::SetScriptName(std::string name)
+	{
+		if (!RequireEdit() || !RequireSelection())
+			return false;
+
+		ScriptComponent* script = m_Scene.TryGetComponent<ScriptComponent>(m_Viewport.GetSelection());
+		if (script == nullptr)
+			return Fail("Entity has no script");
+
+		script->Name = std::move(name);
+		return Edited();
 	}
 
 	bool EditorSession::RemoveScript()
@@ -480,7 +506,7 @@ namespace Tension::Editor
 		if (!RequireEdit() || !RequireSelection())
 			return false;
 		m_Scene.RemoveComponent<ScriptComponent>(m_Viewport.GetSelection());
-		return Succeed();
+		return Edited();
 	}
 
 	std::filesystem::path EditorSession::ResolveAsset(const std::filesystem::path& path) const
@@ -510,7 +536,7 @@ namespace Tension::Editor
 		if (assetPath.empty())
 		{
 			m_Scene.RemoveComponent<MeshComponent>(entity);
-			return Succeed();
+			return Edited();
 		}
 
 		const std::filesystem::path resolved = ResolveAsset(assetPath);
@@ -524,7 +550,7 @@ namespace Tension::Editor
 		MeshComponent mesh;
 		mesh.AssetPath = std::move(assetPath);
 		m_Scene.AddComponent(entity, std::move(mesh));
-		return Succeed();
+		return Edited();
 	}
 
 	bool EditorSession::RemoveMesh()
@@ -532,7 +558,7 @@ namespace Tension::Editor
 		if (!RequireEdit() || !RequireSelection())
 			return false;
 		m_Scene.RemoveComponent<MeshComponent>(m_Viewport.GetSelection());
-		return Succeed();
+		return Edited();
 	}
 
 	bool EditorSession::SetMaterial(MaterialComponent material)
@@ -547,7 +573,7 @@ namespace Tension::Editor
 		material.MetallicFactor = SaturateFactor(material.MetallicFactor);
 		material.RoughnessFactor = SaturateFactor(material.RoughnessFactor);
 		m_Scene.AddComponent(m_Viewport.GetSelection(), std::move(material));
-		return Succeed();
+		return Edited();
 	}
 
 	bool EditorSession::RemoveMaterial()
@@ -555,7 +581,7 @@ namespace Tension::Editor
 		if (!RequireEdit() || !RequireSelection())
 			return false;
 		m_Scene.RemoveComponent<MaterialComponent>(m_Viewport.GetSelection());
-		return Succeed();
+		return Edited();
 	}
 
 	bool EditorSession::SetGravity(Vector3 gravity)
@@ -565,7 +591,7 @@ namespace Tension::Editor
 		if (!Finite(gravity))
 			return Fail("Gravity is not finite");
 		m_Scene.SetGravity(gravity);
-		return Succeed();
+		return Edited();
 	}
 
 	bool EditorSession::Save(const std::filesystem::path& path)
@@ -578,6 +604,21 @@ namespace Tension::Editor
 			return Fail(saved.Error.empty() ? "Scene was not saved" : saved.Error);
 
 		SetAssetRoot(path.parent_path());
+		m_ScenePath = path;
+		m_Dirty = false;
+		return Succeed();
+	}
+
+	bool EditorSession::NewScene()
+	{
+		if (!RequireEdit())
+			return false;
+		if (!m_Scene.Clear())
+			return Fail(m_Scene.GetLastScriptError().empty() ? "Scene was not cleared" : m_Scene.GetLastScriptError());
+
+		m_Viewport.ClearSelection();
+		m_ScenePath.clear();
+		m_Dirty = false;
 		return Succeed();
 	}
 
@@ -592,6 +633,8 @@ namespace Tension::Editor
 
 		m_Viewport.ClearSelection();
 		SetAssetRoot(path.parent_path());
+		m_ScenePath = path;
+		m_Dirty = false;
 		return Succeed();
 	}
 
@@ -655,7 +698,7 @@ namespace Tension::Editor
 		std::string error;
 		if (!m_Viewport.Translate(m_Scene, start, current, error))
 			return Fail(error);
-		return Succeed();
+		return Edited();
 	}
 
 	RenderWorld EditorSession::BuildRenderWorld(std::string& error)
@@ -678,6 +721,16 @@ namespace Tension::Editor
 		if (!exported.Ok)
 			return Fail(exported.Error.empty() ? "Export failed" : exported.Error);
 		return Succeed();
+	}
+
+	ViewportAction EditorSession::ApplyViewportPointer(const ViewportPointer& pointer)
+	{
+		const ViewportAction action = m_Viewport.ApplyPointer(m_Scene, m_Meshes, pointer, !m_Playing);
+		if (action.TransformChanged)
+			m_Dirty = true;
+		if (action.TransformChanged || action.SelectionChanged)
+			m_LastError.clear();
+		return action;
 	}
 
 } // namespace Tension::Editor
