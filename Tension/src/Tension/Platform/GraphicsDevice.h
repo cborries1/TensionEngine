@@ -2,6 +2,7 @@
 
 #include "Tension/Renderer/RenderWorld.h"
 
+#include <cstdint>
 #include <memory>
 #include <string>
 #include <string_view>
@@ -30,6 +31,11 @@ namespace Tension
 		virtual bool CompilePbrShaders(std::string& error) = 0;
 		virtual GpuSubmitStatus ExecutePbrFrame(const RenderWorld& world, const PreparedFrame& frame,
 												std::string& error) = 0;
+
+		// Copies the tonemapped image from the last submitted frame.
+		// rgba is tightly packed, 4 bytes per pixel, top-left origin, and width * height pixels.
+		virtual bool ReadPresentedImage(std::uint8_t* rgba, std::uint32_t width, std::uint32_t height,
+										std::string& error) = 0;
 
 		static std::unique_ptr<GraphicsDevice> Create(GraphicsApi api);
 	};

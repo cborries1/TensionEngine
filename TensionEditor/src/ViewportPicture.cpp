@@ -368,4 +368,16 @@ namespace Tension::Editor
 		DrawGizmo(viewport, scene, rgba, depth, width, height);
 	}
 
+	void ViewportPicture::DrawOverlay(const EditorViewport& viewport, const Scene& scene, std::uint8_t* rgba,
+									  std::uint32_t width, std::uint32_t height, bool grid)
+	{
+		if (rgba == nullptr || width == 0 || height == 0)
+			return;
+
+		std::vector<float> depth(static_cast<std::size_t>(width) * height, 0.0f);
+		if (grid && viewport.GetCamera().IsValid())
+			DrawGrid(viewport.GetCamera(), rgba, depth, width, height);
+		DrawGizmo(viewport, scene, rgba, depth, width, height);
+	}
+
 } // namespace Tension::Editor

@@ -1,5 +1,6 @@
 #pragma once
 
+#include <filesystem>
 #include <format>
 #include <string>
 #include <string_view>
@@ -27,6 +28,20 @@ namespace Tension
 	public:
 		static void SetLevel(LogLevel level);
 		static LogLevel GetLevel();
+
+		// Appends every line to this file and flushes it. An empty path closes the file.
+		static void SetFile(const std::filesystem::path& path);
+		static std::filesystem::path FilePath();
+
+		// Opens `<directory of this process>/<executable stem>.log`.
+		static void OpenBesideExecutable();
+
+		// dialog is used on Windows for a GUI process. Headless runs pass false so a test cannot block on a message box.
+		static void InstallCrashHandler(bool dialog);
+		static void ReportFatal(std::string_view message, bool dialog);
+
+		using Sink = void (*)(LogLevel level, LogChannel channel, std::string_view message, void* user);
+		static void SetSink(Sink sink, void* user);
 
 		template <typename... Args> static std::string Format(std::format_string<Args...> format, Args&&... args)
 		{

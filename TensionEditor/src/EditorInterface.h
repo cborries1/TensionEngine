@@ -1,5 +1,6 @@
 #pragma once
 
+#include "EditorConsole.h"
 #include "EditorSession.h"
 #include "GuiDrawList.h"
 
@@ -16,7 +17,15 @@ namespace Tension
 namespace Tension::Editor
 {
 
-	// Immediate-mode panels for the editor window: hierarchy, viewport, inspector, and scene commands.
+	// Tonemapped Vulkan image for the viewport. Null means the CPU picture is used.
+	struct ViewportImage
+	{
+		const std::uint8_t* Rgba = nullptr;
+		std::uint32_t Width = 0;
+		std::uint32_t Height = 0;
+	};
+
+	// Docked panels for the editor window: hierarchy, viewport, inspector, asset browser, and console.
 	// Draw is one frame of panels and is usable without a window. DrawFrame also reads the window,
 	// rasterizes the panels, and presents them.
 	class EditorInterface
@@ -28,8 +37,10 @@ namespace Tension::Editor
 		EditorInterface(const EditorInterface&) = delete;
 		EditorInterface& operator=(const EditorInterface&) = delete;
 
-		void Draw(EditorSession& session, std::string_view deviceStatus);
-		void DrawFrame(EditorSession& session, Window& window, std::string_view deviceStatus);
+		void Draw(EditorSession& session, std::string_view deviceStatus, EditorConsole* console = nullptr,
+				  const ViewportImage* vulkanImage = nullptr);
+		void DrawFrame(EditorSession& session, Window& window, std::string_view deviceStatus,
+					   EditorConsole* console = nullptr, const ViewportImage* vulkanImage = nullptr);
 
 	private:
 		enum class FilePrompt
@@ -47,12 +58,17 @@ namespace Tension::Editor
 			bool Directory = false;
 		};
 
+		void DrawDock(EditorSession& session);
 		void DrawHierarchy(EditorSession& session);
 		void DrawViewport(EditorSession& session);
 		void DrawInspector(EditorSession& session);
+		void DrawAssetBrowser(EditorSession& session);
+		void DrawConsole();
 		void DrawStatus(EditorSession& session, std::string_view deviceStatus);
 		void DrawPrompt(EditorSession& session);
 		void DrawMenus(EditorSession& session);
+		void RefreshAssets(const std::filesystem::path& directory);
+		void OpenAsset(EditorSession& session, const std::filesystem::path& path);
 		void ApplyShortcuts(EditorSession& session);
 		void SyncFields(const EditorSession& session);
 		void OpenPrompt(FilePrompt prompt, const EditorSession& session);
@@ -72,6 +88,15 @@ namespace Tension::Editor
 		std::string m_ScriptName;
 		std::string m_Script;
 		bool m_Dragging = false;
+		bool m_DockBuilt = false;
+		const ViewportImage* m_VulkanImage = nullptr;
+		EditorConsole* m_Console = nullptr;
+		std::filesystem::path m_AssetRoot;
+		std::filesystem::path m_AssetDirectory;
+		std::vector<BrowserEntry> m_AssetEntries;
+		std::string m_AssetSelection;
+		std::string m_AssetMessage;
+		std::filesystem::path m_PendingOpen;
 		std::vector<std::uint8_t> m_Picture;
 		GuiTexture m_PictureTexture{};
 		std::vector<std::uint8_t> m_FontPixels;

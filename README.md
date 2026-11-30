@@ -8,7 +8,7 @@ Vulkan is the graphics API. GLFW creates windows. glm is the math library. minia
 
 Current editor builds are attached to the [tension-editor](https://github.com/cborries1/TensionEngine/releases/tag/tension-editor) release. A push to `main` publishes them from the release configuration.
 
-Windows: download `TensionEditor-windows-x64.zip`, extract it, and double-click `TensionEditor.exe`. `vulkan-1.dll` is in the same folder. The executable opens the editor window with no console and no arguments.
+Windows: download `TensionEditor-windows-x64.zip`, extract it, and double-click `TensionEditor.exe`. `vulkan-1.dll` is in the same folder. The executable opens the editor window with no console and no arguments, and stays open until the window is closed. `TensionEditor.log` is written beside the executable.
 
 Linux: download `TensionEditor-linux-x64.zip`, extract it, and double-click `TensionEditor.desktop`.
 
@@ -53,7 +53,7 @@ Headless hosts exit after one frame unless `--frames` is set. `--frames 0` runs 
 
 ## Editor
 
-`TensionEditor` with no arguments opens the graphical editor. The window is the GLFW window. Panels are an immediate-mode interface: a hierarchy, a 3D viewport, an inspector, and play, save, and export commands. The viewport image is rasterized on the CPU, so the panels open when no Vulkan device is available. `Renderer::Draw` still submits the Vulkan frame when a device has been acquired. That submission is not the image in the viewport.
+`TensionEditor` with no arguments opens the graphical editor. The window is the GLFW window and stays open until the user closes it. Panels dock inside that window: a hierarchy, a 3D viewport, an inspector, an asset browser, and a console, with a menu and status bar. Edits to the scene can be undone and redone. The viewport shows the tonemapped Vulkan image when a device is acquired and the frame submits. When the device is missing or the frame fails, the viewport stays the CPU picture and the error is a line in the console. A CPU picture is not a GPU draw.
 
 The viewport orbits with the right mouse button, pans with the middle button, and zooms with the wheel. The left button selects an entity and drags the world-axis gizmo. W, E, and R select translate, rotate, and scale. The inspector edits the transform, mesh, material, rigid body, collider, and script of the selection.
 
