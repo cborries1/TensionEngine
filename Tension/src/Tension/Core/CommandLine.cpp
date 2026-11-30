@@ -54,4 +54,20 @@ namespace Tension
 		return std::nullopt;
 	}
 
+	std::optional<std::string> CommandLine::GetString(std::string_view option) const
+	{
+		for (std::size_t index = 0; index + 1 < m_Args.size(); ++index)
+		{
+			if (m_Args[index] != option)
+				continue;
+
+			if (m_Args[index + 1].empty())
+				return std::nullopt;
+
+			return m_Args[index + 1];
+		}
+
+		return std::nullopt;
+	}
+
 } // namespace Tension

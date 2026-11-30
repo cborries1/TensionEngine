@@ -193,6 +193,14 @@ namespace Tension
 		return record != nullptr && record->Prefab;
 	}
 
+	std::string Scene::GetPrefabName(Entity entity) const
+	{
+		const EntityRecord* record = GetRecord(entity);
+		if (record == nullptr || !record->Prefab)
+			return {};
+		return record->PrefabName;
+	}
+
 	Entity Scene::CreateEntity(std::string tag)
 	{
 		if (m_AliveCount >= MaxEntities)
@@ -278,6 +286,46 @@ namespace Tension
 			--m_AliveCount;
 		m_FreeIndices.push_back(entity.Index);
 		m_Destroying.erase(key);
+	}
+
+	std::vector<Entity> Scene::GetEntities() const
+	{
+		std::vector<Entity> entities;
+		entities.reserve(m_AliveCount);
+		for (std::uint32_t index = 1; index < m_Records.size(); ++index)
+		{
+			const EntityRecord& record = m_Records[index];
+			if (!record.Alive)
+				continue;
+
+			Entity entity;
+			entity.Index = index;
+			entity.Generation = record.Generation;
+			entities.push_back(entity);
+		}
+
+		return entities;
+	}
+
+	bool Scene::Clear()
+	{
+		m_LastScriptError.clear();
+		for (int pass = 0; pass < MaxScriptCreationsPerUpdate && m_AliveCount > 0; ++pass)
+		{
+			const std::vector<Entity> entities = GetEntities();
+			for (Entity entity : entities)
+				DestroyEntity(entity);
+		}
+
+		m_PhysicsAccumulator = 0.0f;
+		SetGravity(Vector3(0.0f, -9.81f, 0.0f));
+		if (m_AliveCount != 0)
+		{
+			NoteScriptFailure("Scene clear stopped before every entity was destroyed");
+			return false;
+		}
+
+		return true;
 	}
 
 	std::string Scene::GetTag(Entity entity) const
@@ -1057,5 +1105,17 @@ namespace Tension
 	template ScriptComponent* Scene::TryGetComponent(Entity);
 	template const ScriptComponent* Scene::TryGetComponent(Entity) const;
 	template void Scene::RemoveComponent<ScriptComponent>(Entity);
+
+	template MeshComponent& Scene::AddComponent(Entity, MeshComponent);
+	template bool Scene::HasComponent<MeshComponent>(Entity) const;
+	template MeshComponent* Scene::TryGetComponent(Entity);
+	template const MeshComponent* Scene::TryGetComponent(Entity) const;
+	template void Scene::RemoveComponent<MeshComponent>(Entity);
+
+	template MaterialComponent& Scene::AddComponent(Entity, MaterialComponent);
+	template bool Scene::HasComponent<MaterialComponent>(Entity) const;
+	template MaterialComponent* Scene::TryGetComponent(Entity);
+	template const MaterialComponent* Scene::TryGetComponent(Entity) const;
+	template void Scene::RemoveComponent<MaterialComponent>(Entity);
 
 } // namespace Tension

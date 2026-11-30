@@ -1,15 +1,109 @@
 #include "EditorLayer.h"
 
+#include "EditorCommands.h"
+
+#include "Tension/Core/Application.h"
+#include "Tension/Core/CommandLine.h"
 #include "Tension/Core/Log.h"
+#include "Tension/Platform/Window.h"
+
+#include <iostream>
 
 namespace Tension::Editor
 {
 
 	EditorLayer::EditorLayer() : Layer("Editor") {}
 
-	void EditorLayer::OnAttach()
+	bool EditorLayer::RunStartup()
 	{
-		TN_INFO("Editor layer attached");
+		const ApplicationSpec& spec = Application::Get().GetSpec();
+		const CommandLine commandLine(spec.Argc, spec.Argv);
+
+		if (const std::optional<std::string> scene = commandLine.GetString("--scene"))
+		{
+			if (!m_Session.Load(*scene))
+			{
+				TN_ERROR("{}", m_Session.GetLastError());
+				return false;
+			}
+		}
+
+		if (const std::optional<std::string> commands = commandLine.GetString("--commands"))
+		{
+			const std::filesystem::path path(*commands);
+			if (!commandLine.HasFlag("--scene") && path.has_parent_path())
+				m_Session.SetAssetRoot(path.parent_path());
+
+			const CommandResult result = ExecuteCommandFile(m_Session, path);
+			for (const std::string& line : result.Output)
+				std::cout << "tension> " << line << std::endl;
+			if (!result.Ok)
+			{
+				const std::string message = result.Error.empty() ? "Command failed" : result.Error;
+				std::cout << "tension> error " << message << std::endl;
+				TN_ERROR("{}", message);
+				return false;
+			}
+		}
+
+		if (commandLine.HasFlag("--play") && !m_Session.IsPlaying())
+		{
+			if (!m_Session.EnterPlay())
+			{
+				TN_ERROR("{}", m_Session.GetLastError());
+				return false;
+			}
+		}
+
+		return true;
+	}
+
+	void EditorLayer::DrawViewport()
+	{
+		if (Application::Get().GetSpec().Headless)
+			return;
+
+		Window* window = Application::Get().GetWindow();
+		if (window != nullptr)
+			m_Session.SetViewportSize(window->GetWidth(), window->GetHeight());
+
+		if (!m_AcquireAttempted)
+		{
+			m_AcquireAttempted = true;
+			m_Device = GraphicsDevice::Create(GraphicsApi::Vulkan);
+			if (m_Device != nullptr)
+			{
+				m_Renderer = std::make_unique<Renderer>(*m_Device);
+				if (!m_Device->TryAcquire())
+					TN_WARN("Editor viewport has no Vulkan device: {}", m_Device->AcquireError());
+			}
+		}
+
+		if (m_Device == nullptr || m_Renderer == nullptr || !m_Device->IsAcquired())
+			return;
+
+		std::string error;
+		const RenderWorld world = m_Session.BuildRenderWorld(error);
+		if (!error.empty())
+			TN_WARN("{}", error);
+		m_Renderer->Draw(world);
+	}
+
+	void EditorLayer::OnUpdate(Timestep timestep)
+	{
+		if (!m_StartupDone)
+		{
+			m_StartupDone = true;
+			if (!RunStartup())
+			{
+				Application::Get().SetExitCode(1);
+				Application::Get().Close();
+				return;
+			}
+		}
+
+		m_Session.Tick(timestep);
+		DrawViewport();
 	}
 
 } // namespace Tension::Editor

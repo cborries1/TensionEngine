@@ -1,0 +1,4 @@
+create Crate
+set-position 1 2 3
+add-rigidbody dynamic
+set-box 0.5 0.5 0.5

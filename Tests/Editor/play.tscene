@@ -1,0 +1,15 @@
+tension-scene 1
+gravity 0 -9.81 0
+entity
+tag "Drop"
+prefab 0
+translation 0 4 0
+rotation 0 0 0
+scale 1 1 1
+rigidbody dynamic 1 0 0 1 0 0 0 0 0 0 0
+box 0.5 0.5 0.5 0 0 0 0.5 0 0
+script 24
+function OnCreate()
+end
+
+end-entity
