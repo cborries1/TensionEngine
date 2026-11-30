@@ -194,6 +194,8 @@ TEST_CASE("Editor interface builds the hierarchy, viewport, and inspector")
 	CHECK(ImGui::FindWindowByName("Hierarchy") != nullptr);
 	CHECK(ImGui::FindWindowByName("Viewport") != nullptr);
 	CHECK(ImGui::FindWindowByName("Inspector") != nullptr);
+	CHECK(ImGui::FindWindowByName("Asset Browser") != nullptr);
+	CHECK(ImGui::FindWindowByName("Console") != nullptr);
 	CHECK(ImGui::FindWindowByName("Status") != nullptr);
 }
 

@@ -7,8 +7,10 @@
 
 #include <cstdint>
 #include <filesystem>
+#include <optional>
 #include <string>
 #include <string_view>
+#include <vector>
 
 namespace Tension::Editor
 {
@@ -61,6 +63,7 @@ namespace Tension::Editor
 
 		Entity CreateEntity(std::string tag);
 		Entity CreatePrefab(std::string name);
+		Entity DuplicateSelection();
 		bool Select(Entity entity);
 		bool SelectByTag(std::string_view tag);
 		bool SelectPrefab(std::string_view name);
@@ -96,6 +99,14 @@ namespace Tension::Editor
 		bool RemoveMaterial();
 		bool SetGravity(Vector3 gravity);
 
+		// Groups edits until EndCoalesce. A drag is one undo step.
+		void BeginCoalesce();
+		void EndCoalesce();
+		bool Undo();
+		bool Redo();
+		bool CanUndo() const;
+		bool CanRedo() const;
+
 		bool IsDirty() const
 		{
 			return m_Dirty;
@@ -125,9 +136,30 @@ namespace Tension::Editor
 		std::filesystem::path ResolveAsset(const std::filesystem::path& path) const;
 
 	private:
+		struct EditorSnapshot
+		{
+			std::string Document;
+			std::string SavedDocument;
+			std::filesystem::path ScenePath;
+			std::filesystem::path AssetRoot;
+			std::string SelectionName;
+			std::size_t SelectionMatch = 0;
+			bool SelectionPrefab = false;
+			bool HasSelection = false;
+		};
+
 		bool Fail(std::string error);
 		bool Succeed();
-		bool Edited();
+		bool CommitEdit(std::optional<EditorSnapshot> before);
+		std::optional<EditorSnapshot> TakeUndoSnapshot();
+		bool FillSnapshot(EditorSnapshot& snapshot) const;
+		bool RestoreSnapshot(const EditorSnapshot& snapshot);
+		void PushUndo(EditorSnapshot snapshot);
+		void RememberSaved();
+		bool MatchesSaved() const;
+		std::string UniqueTag(std::string base) const;
+		std::string UniquePrefabName(std::string base) const;
+		void CopyAuthored(Entity source, Entity destination);
 		bool RequireEdit();
 		bool RequireSelection();
 		void RememberSelection();
@@ -146,6 +178,15 @@ namespace Tension::Editor
 		bool m_Playing = false;
 		bool m_Dirty = false;
 		std::string m_LastError;
+		std::string m_SavedDocument;
+		std::vector<EditorSnapshot> m_Undo;
+		std::vector<EditorSnapshot> m_Redo;
+		std::optional<EditorSnapshot> m_BatchBefore;
+		std::optional<EditorSnapshot> m_PointerBefore;
+		int m_UndoBatch = 0;
+		bool m_BatchChanged = false;
+		bool m_PointerChanged = false;
+		bool m_Restoring = false;
 	};
 
 } // namespace Tension::Editor

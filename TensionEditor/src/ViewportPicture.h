@@ -21,6 +21,10 @@ namespace Tension::Editor
 
 		static void Draw(const EditorViewport& viewport, const Scene& scene, const RenderWorld& world,
 						 std::uint8_t* rgba, std::uint32_t width, std::uint32_t height);
+
+		// Draws the grid, when requested, and the active gizmo on top of an existing image.
+		static void DrawOverlay(const EditorViewport& viewport, const Scene& scene, std::uint8_t* rgba,
+								std::uint32_t width, std::uint32_t height, bool grid);
 	};
 
 } // namespace Tension::Editor

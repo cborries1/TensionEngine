@@ -7,6 +7,7 @@ configure_file(
 add_library(Tension STATIC
 	src/Tension/Core/Log.cpp
 	src/Tension/Core/Assert.cpp
+	src/Tension/Core/FaultGuard.cpp
 	src/Tension/Core/Timestep.cpp
 	src/Tension/Core/CommandLine.cpp
 	src/Tension/Core/QuotedText.cpp

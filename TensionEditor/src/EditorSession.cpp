@@ -6,6 +6,7 @@
 #include "Tension/Scene/SceneDocument.h"
 
 #include <cmath>
+#include <optional>
 
 namespace Tension::Editor
 {
@@ -30,6 +31,7 @@ namespace Tension::Editor
 		std::error_code error;
 		m_AssetRoot = std::filesystem::current_path(error);
 		m_Viewport.SetAssetRoot(m_AssetRoot);
+		RememberSaved();
 	}
 
 	void EditorSession::SetAssetRoot(const std::filesystem::path& root)
@@ -55,10 +57,267 @@ namespace Tension::Editor
 		return true;
 	}
 
-	bool EditorSession::Edited()
+	bool EditorSession::FillSnapshot(EditorSnapshot& snapshot) const
 	{
-		m_Dirty = true;
+		const SceneDocumentResult written = SceneDocument::Write(m_Scene, snapshot.Document);
+		if (!written.Ok)
+			return false;
+
+		snapshot.SavedDocument = m_SavedDocument;
+		snapshot.ScenePath = m_ScenePath;
+		snapshot.AssetRoot = m_AssetRoot;
+		snapshot.HasSelection = false;
+		snapshot.SelectionName.clear();
+		snapshot.SelectionMatch = 0;
+		snapshot.SelectionPrefab = false;
+
+		const Entity selected = m_Viewport.GetSelection();
+		if (!m_Scene.IsAlive(selected))
+			return true;
+
+		snapshot.HasSelection = true;
+		snapshot.SelectionPrefab = m_Scene.IsPrefab(selected);
+		snapshot.SelectionName = snapshot.SelectionPrefab ? m_Scene.GetPrefabName(selected) : m_Scene.GetTag(selected);
+		if (snapshot.SelectionPrefab)
+			return true;
+
+		for (const Entity entity : m_Scene.GetEntities())
+		{
+			if (entity == selected)
+				break;
+			if (!m_Scene.IsPrefab(entity) && m_Scene.GetTag(entity) == snapshot.SelectionName)
+				++snapshot.SelectionMatch;
+		}
+
+		return true;
+	}
+
+	std::optional<EditorSession::EditorSnapshot> EditorSession::TakeUndoSnapshot()
+	{
+		if (m_Restoring || m_UndoBatch > 0)
+			return std::nullopt;
+
+		EditorSnapshot snapshot;
+		if (!FillSnapshot(snapshot))
+			return std::nullopt;
+		return snapshot;
+	}
+
+	void EditorSession::PushUndo(EditorSnapshot snapshot)
+	{
+		m_PointerBefore.reset();
+		m_PointerChanged = false;
+		m_Undo.push_back(std::move(snapshot));
+		if (m_Undo.size() > 64)
+			m_Undo.erase(m_Undo.begin());
+		m_Redo.clear();
+	}
+
+	void EditorSession::RememberSaved()
+	{
+		std::string text;
+		const SceneDocumentResult written = SceneDocument::Write(m_Scene, text);
+		if (written.Ok)
+			m_SavedDocument = std::move(text);
+	}
+
+	bool EditorSession::MatchesSaved() const
+	{
+		std::string text;
+		const SceneDocumentResult written = SceneDocument::Write(m_Scene, text);
+		return written.Ok && text == m_SavedDocument;
+	}
+
+	bool EditorSession::RestoreSnapshot(const EditorSnapshot& snapshot)
+	{
+		m_Restoring = true;
+		const SceneDocumentResult read = SceneDocument::Read(m_Scene, snapshot.Document);
+		m_Restoring = false;
+		if (!read.Ok)
+			return Fail(read.Error.empty() ? "Scene snapshot could not be restored" : read.Error);
+
+		m_SavedDocument = snapshot.SavedDocument;
+		m_ScenePath = snapshot.ScenePath;
+		SetAssetRoot(snapshot.AssetRoot);
+		m_HasPlaySelection = snapshot.HasSelection;
+		m_SelectionPrefab = snapshot.SelectionPrefab;
+		m_SelectionName = snapshot.SelectionName;
+		m_SelectionMatch = snapshot.SelectionMatch;
+		RestoreSelection();
+		m_Dirty = !MatchesSaved();
 		return Succeed();
+	}
+
+	bool EditorSession::CommitEdit(std::optional<EditorSnapshot> before)
+	{
+		if (!m_Restoring)
+		{
+			if (m_UndoBatch > 0)
+				m_BatchChanged = true;
+			else if (before.has_value())
+				PushUndo(std::move(*before));
+
+			if (m_UndoBatch == 0)
+			{
+				m_PointerBefore.reset();
+				m_PointerChanged = false;
+			}
+		}
+
+		m_Dirty = !MatchesSaved();
+		return Succeed();
+	}
+
+	void EditorSession::BeginCoalesce()
+	{
+		if (m_Playing || m_Restoring)
+			return;
+		if (m_UndoBatch == 0)
+		{
+			m_BatchBefore = TakeUndoSnapshot();
+			m_BatchChanged = false;
+		}
+		++m_UndoBatch;
+	}
+
+	void EditorSession::EndCoalesce()
+	{
+		if (m_UndoBatch == 0)
+			return;
+
+		--m_UndoBatch;
+		if (m_UndoBatch > 0)
+			return;
+
+		if (m_BatchChanged && m_BatchBefore.has_value())
+			PushUndo(std::move(*m_BatchBefore));
+		m_BatchBefore.reset();
+		m_BatchChanged = false;
+	}
+
+	bool EditorSession::CanUndo() const
+	{
+		return !m_Playing && (!m_Undo.empty() || (m_UndoBatch > 0 && m_BatchChanged));
+	}
+
+	bool EditorSession::CanRedo() const
+	{
+		return !m_Playing && m_UndoBatch == 0 && !m_Redo.empty();
+	}
+
+	bool EditorSession::Undo()
+	{
+		if (!RequireEdit())
+			return false;
+
+		while (m_UndoBatch > 0)
+			EndCoalesce();
+		if (m_Undo.empty())
+			return Fail("Nothing to undo");
+
+		EditorSnapshot current;
+		if (!FillSnapshot(current))
+			return Fail("Undo snapshot failed");
+
+		EditorSnapshot previous = std::move(m_Undo.back());
+		m_Undo.pop_back();
+		if (!RestoreSnapshot(previous))
+		{
+			m_Undo.push_back(std::move(previous));
+			return false;
+		}
+
+		m_Redo.push_back(std::move(current));
+		return true;
+	}
+
+	bool EditorSession::Redo()
+	{
+		if (!RequireEdit())
+			return false;
+		if (m_Redo.empty())
+			return Fail("Nothing to redo");
+
+		EditorSnapshot current;
+		if (!FillSnapshot(current))
+			return Fail("Redo snapshot failed");
+
+		EditorSnapshot next = std::move(m_Redo.back());
+		m_Redo.pop_back();
+		if (!RestoreSnapshot(next))
+		{
+			m_Redo.push_back(std::move(next));
+			return false;
+		}
+
+		m_Undo.push_back(std::move(current));
+		return true;
+	}
+
+	std::string EditorSession::UniqueTag(std::string base) const
+	{
+		const std::string first = base + " Copy";
+		if (!m_Scene.FindEntity(first))
+			return first;
+
+		for (int index = 2; index < 1000; ++index)
+		{
+			const std::string candidate = base + " Copy " + std::to_string(index);
+			if (!m_Scene.FindEntity(candidate))
+				return candidate;
+		}
+
+		return first;
+	}
+
+	std::string EditorSession::UniquePrefabName(std::string base) const
+	{
+		const std::string first = base + " Copy";
+		if (!m_Scene.FindPrefab(first))
+			return first;
+
+		for (int index = 2; index < 1000; ++index)
+		{
+			const std::string candidate = base + " Copy " + std::to_string(index);
+			if (!m_Scene.FindPrefab(candidate))
+				return candidate;
+		}
+
+		return first;
+	}
+
+	void EditorSession::CopyAuthored(Entity source, Entity destination)
+	{
+		m_Scene.SetTranslation(destination, m_Scene.GetTranslation(source));
+		m_Scene.SetRotationEuler(destination, m_Scene.GetRotationEuler(source));
+		m_Scene.SetScale(destination, m_Scene.GetScale(source));
+		if (const MeshComponent* mesh = m_Scene.TryGetComponent<MeshComponent>(source))
+			m_Scene.AddComponent(destination, *mesh);
+		if (const MaterialComponent* material = m_Scene.TryGetComponent<MaterialComponent>(source))
+			m_Scene.AddComponent(destination, *material);
+		if (const RigidBodyComponent* body = m_Scene.TryGetComponent<RigidBodyComponent>(source))
+		{
+			m_Scene.AddRigidBody(destination, body->Type);
+			m_Scene.SetMass(destination, body->Mass);
+			m_Scene.SetLinearDamping(destination, body->LinearDamping);
+			m_Scene.SetAngularDamping(destination, body->AngularDamping);
+			m_Scene.SetGravityEnabled(destination, body->GravityEnabled);
+			m_Scene.SetRotationLocked(destination, body->RotationLocked);
+			m_Scene.SetLinearVelocity(destination, body->LinearVelocity);
+			m_Scene.SetAngularVelocity(destination, body->AngularVelocity);
+		}
+		if (const BoxColliderComponent* box = m_Scene.TryGetComponent<BoxColliderComponent>(source))
+			m_Scene.SetBoxCollider(destination, *box);
+		if (const SphereColliderComponent* sphere = m_Scene.TryGetComponent<SphereColliderComponent>(source))
+			m_Scene.SetSphereCollider(destination, *sphere);
+		if (const CapsuleColliderComponent* capsule = m_Scene.TryGetComponent<CapsuleColliderComponent>(source))
+			m_Scene.SetCapsuleCollider(destination, *capsule);
+		if (const ScriptComponent* script = m_Scene.TryGetComponent<ScriptComponent>(source))
+		{
+			m_Scene.SetScript(destination, script->Source);
+			if (ScriptComponent* copied = m_Scene.TryGetComponent<ScriptComponent>(destination))
+				copied->Name = script->Name;
+		}
 	}
 
 	bool EditorSession::RequireEdit()
@@ -138,6 +397,7 @@ namespace Tension::Editor
 		if (!RequireEdit())
 			return {};
 
+		const std::optional<EditorSnapshot> before = TakeUndoSnapshot();
 		const Entity entity = m_Scene.CreateEntity(std::move(tag));
 		if (!entity)
 		{
@@ -146,7 +406,7 @@ namespace Tension::Editor
 		}
 
 		m_Viewport.Select(entity);
-		Edited();
+		CommitEdit(before);
 		return entity;
 	}
 
@@ -165,6 +425,7 @@ namespace Tension::Editor
 			return {};
 		}
 
+		const std::optional<EditorSnapshot> before = TakeUndoSnapshot();
 		const Entity entity = m_Scene.CreatePrefab(std::move(name));
 		if (!entity)
 		{
@@ -173,8 +434,45 @@ namespace Tension::Editor
 		}
 
 		m_Viewport.Select(entity);
-		Edited();
+		CommitEdit(before);
 		return entity;
+	}
+
+	Entity EditorSession::DuplicateSelection()
+	{
+		if (!RequireEdit() || !RequireSelection())
+			return {};
+
+		const Entity source = m_Viewport.GetSelection();
+		const std::optional<EditorSnapshot> before = TakeUndoSnapshot();
+		Entity copy;
+		if (m_Scene.IsPrefab(source))
+		{
+			copy = m_Scene.CreatePrefab(UniquePrefabName(m_Scene.GetPrefabName(source)));
+			if (!copy)
+			{
+				Fail("Prefab was not duplicated");
+				return {};
+			}
+			CopyAuthored(source, copy);
+		}
+		else
+		{
+			copy = m_Scene.SpawnEntity(source);
+			if (!copy)
+			{
+				Fail(m_Scene.GetLastScriptError().empty() ? "Entity was not duplicated" : m_Scene.GetLastScriptError());
+				return {};
+			}
+			m_Scene.SetTag(copy, UniqueTag(m_Scene.GetTag(source)));
+		}
+
+		Vector3 translation = m_Scene.GetTranslation(copy);
+		translation.x += 0.5f;
+		m_Scene.SetTranslation(copy, translation);
+		m_Viewport.Select(copy);
+		CommitEdit(before);
+		return copy;
 	}
 
 	bool EditorSession::Select(Entity entity)
@@ -206,27 +504,33 @@ namespace Tension::Editor
 		if (!RequireEdit() || !RequireSelection())
 			return false;
 
+		const std::optional<EditorSnapshot> before = TakeUndoSnapshot();
 		const Entity entity = m_Viewport.GetSelection();
 		m_Scene.DestroyEntity(entity);
 		m_Viewport.ClearSelection();
-		return Edited();
+		return CommitEdit(before);
 	}
 
 	bool EditorSession::SetTag(std::string tag)
 	{
 		if (!RequireEdit() || !RequireSelection())
 			return false;
+		const std::optional<EditorSnapshot> before = TakeUndoSnapshot();
 		m_Scene.SetTag(m_Viewport.GetSelection(), std::move(tag));
-		return Edited();
+		return CommitEdit(before);
 	}
 
 	bool EditorSession::SetTransform(Vector3 translation, Vector3 eulerRadians, Vector3 scale)
 	{
-		if (!SetTranslation(translation))
+		if (!RequireEdit() || !RequireSelection())
 			return false;
-		if (!SetRotationEuler(eulerRadians))
-			return false;
-		return SetScale(scale);
+		if (!Finite(translation) || !Finite(eulerRadians) || !Finite(scale))
+			return Fail("Transform is not finite");
+
+		BeginCoalesce();
+		const bool applied = SetTranslation(translation) && SetRotationEuler(eulerRadians) && SetScale(scale);
+		EndCoalesce();
+		return applied;
 	}
 
 	bool EditorSession::SetTranslation(Vector3 translation)
@@ -235,8 +539,9 @@ namespace Tension::Editor
 			return false;
 		if (!Finite(translation))
 			return Fail("Translation is not finite");
+		const std::optional<EditorSnapshot> before = TakeUndoSnapshot();
 		m_Scene.SetTranslation(m_Viewport.GetSelection(), translation);
-		return Edited();
+		return CommitEdit(before);
 	}
 
 	bool EditorSession::SetRotationEuler(Vector3 eulerRadians)
@@ -245,8 +550,9 @@ namespace Tension::Editor
 			return false;
 		if (!Finite(eulerRadians))
 			return Fail("Rotation is not finite");
+		const std::optional<EditorSnapshot> before = TakeUndoSnapshot();
 		m_Scene.SetRotationEuler(m_Viewport.GetSelection(), eulerRadians);
-		return Edited();
+		return CommitEdit(before);
 	}
 
 	bool EditorSession::SetScale(Vector3 scale)
@@ -255,16 +561,18 @@ namespace Tension::Editor
 			return false;
 		if (!Finite(scale))
 			return Fail("Scale is not finite");
+		const std::optional<EditorSnapshot> before = TakeUndoSnapshot();
 		m_Scene.SetScale(m_Viewport.GetSelection(), scale);
-		return Edited();
+		return CommitEdit(before);
 	}
 
 	bool EditorSession::AddRigidBody(BodyType type)
 	{
 		if (!RequireEdit() || !RequireSelection())
 			return false;
+		const std::optional<EditorSnapshot> before = TakeUndoSnapshot();
 		m_Scene.AddRigidBody(m_Viewport.GetSelection(), type);
-		return Edited();
+		return CommitEdit(before);
 	}
 
 	bool EditorSession::SetMass(float mass)
@@ -275,8 +583,9 @@ namespace Tension::Editor
 			return Fail("Mass is not finite");
 		if (m_Scene.TryGetComponent<RigidBodyComponent>(m_Viewport.GetSelection()) == nullptr)
 			return Fail("Entity has no rigid body");
+		const std::optional<EditorSnapshot> before = TakeUndoSnapshot();
 		m_Scene.SetMass(m_Viewport.GetSelection(), mass);
-		return Edited();
+		return CommitEdit(before);
 	}
 
 	bool EditorSession::SetDamping(float linear, float angular)
@@ -287,9 +596,10 @@ namespace Tension::Editor
 			return Fail("Damping is not finite");
 		if (m_Scene.TryGetComponent<RigidBodyComponent>(m_Viewport.GetSelection()) == nullptr)
 			return Fail("Entity has no rigid body");
+		const std::optional<EditorSnapshot> before = TakeUndoSnapshot();
 		m_Scene.SetLinearDamping(m_Viewport.GetSelection(), linear);
 		m_Scene.SetAngularDamping(m_Viewport.GetSelection(), angular);
-		return Edited();
+		return CommitEdit(before);
 	}
 
 	bool EditorSession::SetGravityEnabled(bool enabled)
@@ -298,8 +608,9 @@ namespace Tension::Editor
 			return false;
 		if (m_Scene.TryGetComponent<RigidBodyComponent>(m_Viewport.GetSelection()) == nullptr)
 			return Fail("Entity has no rigid body");
+		const std::optional<EditorSnapshot> before = TakeUndoSnapshot();
 		m_Scene.SetGravityEnabled(m_Viewport.GetSelection(), enabled);
-		return Edited();
+		return CommitEdit(before);
 	}
 
 	bool EditorSession::SetRotationLocked(bool locked)
@@ -308,8 +619,9 @@ namespace Tension::Editor
 			return false;
 		if (m_Scene.TryGetComponent<RigidBodyComponent>(m_Viewport.GetSelection()) == nullptr)
 			return Fail("Entity has no rigid body");
+		const std::optional<EditorSnapshot> before = TakeUndoSnapshot();
 		m_Scene.SetRotationLocked(m_Viewport.GetSelection(), locked);
-		return Edited();
+		return CommitEdit(before);
 	}
 
 	bool EditorSession::SetLinearVelocity(Vector3 velocity)
@@ -320,8 +632,9 @@ namespace Tension::Editor
 			return Fail("Velocity is not finite");
 		if (m_Scene.TryGetComponent<RigidBodyComponent>(m_Viewport.GetSelection()) == nullptr)
 			return Fail("Entity has no rigid body");
+		const std::optional<EditorSnapshot> before = TakeUndoSnapshot();
 		m_Scene.SetLinearVelocity(m_Viewport.GetSelection(), velocity);
-		return Edited();
+		return CommitEdit(before);
 	}
 
 	bool EditorSession::SetAngularVelocity(Vector3 velocity)
@@ -332,32 +645,36 @@ namespace Tension::Editor
 			return Fail("Angular velocity is not finite");
 		if (m_Scene.TryGetComponent<RigidBodyComponent>(m_Viewport.GetSelection()) == nullptr)
 			return Fail("Entity has no rigid body");
+		const std::optional<EditorSnapshot> before = TakeUndoSnapshot();
 		m_Scene.SetAngularVelocity(m_Viewport.GetSelection(), velocity);
-		return Edited();
+		return CommitEdit(before);
 	}
 
 	bool EditorSession::SetBoxCollider(BoxColliderComponent collider)
 	{
 		if (!RequireEdit() || !RequireSelection())
 			return false;
+		const std::optional<EditorSnapshot> before = TakeUndoSnapshot();
 		m_Scene.SetBoxCollider(m_Viewport.GetSelection(), std::move(collider));
-		return Edited();
+		return CommitEdit(before);
 	}
 
 	bool EditorSession::SetSphereCollider(SphereColliderComponent collider)
 	{
 		if (!RequireEdit() || !RequireSelection())
 			return false;
+		const std::optional<EditorSnapshot> before = TakeUndoSnapshot();
 		m_Scene.SetSphereCollider(m_Viewport.GetSelection(), std::move(collider));
-		return Edited();
+		return CommitEdit(before);
 	}
 
 	bool EditorSession::SetCapsuleCollider(CapsuleColliderComponent collider)
 	{
 		if (!RequireEdit() || !RequireSelection())
 			return false;
+		const std::optional<EditorSnapshot> before = TakeUndoSnapshot();
 		m_Scene.SetCapsuleCollider(m_Viewport.GetSelection(), std::move(collider));
-		return Edited();
+		return CommitEdit(before);
 	}
 
 	bool EditorSession::SetFriction(float friction)
@@ -374,6 +691,7 @@ namespace Tension::Editor
 		if (!hasBox && !hasSphere && !hasCapsule)
 			return Fail("Entity has no collider");
 
+		const std::optional<EditorSnapshot> before = TakeUndoSnapshot();
 		if (BoxColliderComponent* box = m_Scene.TryGetComponent<BoxColliderComponent>(entity))
 		{
 			box->Friction = friction;
@@ -389,7 +707,7 @@ namespace Tension::Editor
 			capsule->Friction = friction;
 			m_Scene.SetCapsuleCollider(entity, *capsule);
 		}
-		return Edited();
+		return CommitEdit(before);
 	}
 
 	bool EditorSession::SetRestitution(float restitution)
@@ -406,6 +724,7 @@ namespace Tension::Editor
 		if (!hasBox && !hasSphere && !hasCapsule)
 			return Fail("Entity has no collider");
 
+		const std::optional<EditorSnapshot> before = TakeUndoSnapshot();
 		if (BoxColliderComponent* box = m_Scene.TryGetComponent<BoxColliderComponent>(entity))
 		{
 			box->Restitution = restitution;
@@ -421,7 +740,7 @@ namespace Tension::Editor
 			capsule->Restitution = restitution;
 			m_Scene.SetCapsuleCollider(entity, *capsule);
 		}
-		return Edited();
+		return CommitEdit(before);
 	}
 
 	bool EditorSession::SetTrigger(bool trigger)
@@ -436,6 +755,7 @@ namespace Tension::Editor
 		if (!hasBox && !hasSphere && !hasCapsule)
 			return Fail("Entity has no collider");
 
+		const std::optional<EditorSnapshot> before = TakeUndoSnapshot();
 		if (BoxColliderComponent* box = m_Scene.TryGetComponent<BoxColliderComponent>(entity))
 		{
 			box->IsTrigger = trigger;
@@ -451,26 +771,28 @@ namespace Tension::Editor
 			capsule->IsTrigger = trigger;
 			m_Scene.SetCapsuleCollider(entity, *capsule);
 		}
-		return Edited();
+		return CommitEdit(before);
 	}
 
 	bool EditorSession::RemoveRigidBody()
 	{
 		if (!RequireEdit() || !RequireSelection())
 			return false;
+		const std::optional<EditorSnapshot> before = TakeUndoSnapshot();
 		m_Scene.RemoveComponent<RigidBodyComponent>(m_Viewport.GetSelection());
-		return Edited();
+		return CommitEdit(before);
 	}
 
 	bool EditorSession::RemoveColliders()
 	{
 		if (!RequireEdit() || !RequireSelection())
 			return false;
+		const std::optional<EditorSnapshot> before = TakeUndoSnapshot();
 		const Entity entity = m_Viewport.GetSelection();
 		m_Scene.RemoveComponent<BoxColliderComponent>(entity);
 		m_Scene.RemoveComponent<SphereColliderComponent>(entity);
 		m_Scene.RemoveComponent<CapsuleColliderComponent>(entity);
-		return Edited();
+		return CommitEdit(before);
 	}
 
 	bool EditorSession::SetScript(std::string source)
@@ -482,10 +804,11 @@ namespace Tension::Editor
 		std::string name;
 		if (const ScriptComponent* existing = m_Scene.TryGetComponent<ScriptComponent>(entity))
 			name = existing->Name;
+		const std::optional<EditorSnapshot> before = TakeUndoSnapshot();
 		m_Scene.SetScript(entity, std::move(source));
 		if (ScriptComponent* script = m_Scene.TryGetComponent<ScriptComponent>(entity))
 			script->Name = std::move(name);
-		return Edited();
+		return CommitEdit(before);
 	}
 
 	bool EditorSession::SetScriptName(std::string name)
@@ -497,16 +820,18 @@ namespace Tension::Editor
 		if (script == nullptr)
 			return Fail("Entity has no script");
 
+		const std::optional<EditorSnapshot> before = TakeUndoSnapshot();
 		script->Name = std::move(name);
-		return Edited();
+		return CommitEdit(before);
 	}
 
 	bool EditorSession::RemoveScript()
 	{
 		if (!RequireEdit() || !RequireSelection())
 			return false;
+		const std::optional<EditorSnapshot> before = TakeUndoSnapshot();
 		m_Scene.RemoveComponent<ScriptComponent>(m_Viewport.GetSelection());
-		return Edited();
+		return CommitEdit(before);
 	}
 
 	std::filesystem::path EditorSession::ResolveAsset(const std::filesystem::path& path) const
@@ -535,8 +860,9 @@ namespace Tension::Editor
 		const Entity entity = m_Viewport.GetSelection();
 		if (assetPath.empty())
 		{
+			const std::optional<EditorSnapshot> before = TakeUndoSnapshot();
 			m_Scene.RemoveComponent<MeshComponent>(entity);
-			return Edited();
+			return CommitEdit(before);
 		}
 
 		const std::filesystem::path resolved = ResolveAsset(assetPath);
@@ -547,18 +873,20 @@ namespace Tension::Editor
 		if (m_Meshes.Load(resolved, importError) == nullptr)
 			return Fail(importError.empty() ? "Mesh import failed" : importError);
 
+		const std::optional<EditorSnapshot> before = TakeUndoSnapshot();
 		MeshComponent mesh;
 		mesh.AssetPath = std::move(assetPath);
 		m_Scene.AddComponent(entity, std::move(mesh));
-		return Edited();
+		return CommitEdit(before);
 	}
 
 	bool EditorSession::RemoveMesh()
 	{
 		if (!RequireEdit() || !RequireSelection())
 			return false;
+		const std::optional<EditorSnapshot> before = TakeUndoSnapshot();
 		m_Scene.RemoveComponent<MeshComponent>(m_Viewport.GetSelection());
-		return Edited();
+		return CommitEdit(before);
 	}
 
 	bool EditorSession::SetMaterial(MaterialComponent material)
@@ -572,16 +900,18 @@ namespace Tension::Editor
 
 		material.MetallicFactor = SaturateFactor(material.MetallicFactor);
 		material.RoughnessFactor = SaturateFactor(material.RoughnessFactor);
+		const std::optional<EditorSnapshot> before = TakeUndoSnapshot();
 		m_Scene.AddComponent(m_Viewport.GetSelection(), std::move(material));
-		return Edited();
+		return CommitEdit(before);
 	}
 
 	bool EditorSession::RemoveMaterial()
 	{
 		if (!RequireEdit() || !RequireSelection())
 			return false;
+		const std::optional<EditorSnapshot> before = TakeUndoSnapshot();
 		m_Scene.RemoveComponent<MaterialComponent>(m_Viewport.GetSelection());
-		return Edited();
+		return CommitEdit(before);
 	}
 
 	bool EditorSession::SetGravity(Vector3 gravity)
@@ -590,8 +920,9 @@ namespace Tension::Editor
 			return false;
 		if (!Finite(gravity))
 			return Fail("Gravity is not finite");
+		const std::optional<EditorSnapshot> before = TakeUndoSnapshot();
 		m_Scene.SetGravity(gravity);
-		return Edited();
+		return CommitEdit(before);
 	}
 
 	bool EditorSession::Save(const std::filesystem::path& path)
@@ -605,6 +936,7 @@ namespace Tension::Editor
 
 		SetAssetRoot(path.parent_path());
 		m_ScenePath = path;
+		RememberSaved();
 		m_Dirty = false;
 		return Succeed();
 	}
@@ -613,13 +945,15 @@ namespace Tension::Editor
 	{
 		if (!RequireEdit())
 			return false;
+
+		const std::optional<EditorSnapshot> before = TakeUndoSnapshot();
 		if (!m_Scene.Clear())
 			return Fail(m_Scene.GetLastScriptError().empty() ? "Scene was not cleared" : m_Scene.GetLastScriptError());
 
 		m_Viewport.ClearSelection();
 		m_ScenePath.clear();
-		m_Dirty = false;
-		return Succeed();
+		RememberSaved();
+		return CommitEdit(before);
 	}
 
 	bool EditorSession::Load(const std::filesystem::path& path)
@@ -627,6 +961,7 @@ namespace Tension::Editor
 		if (!RequireEdit())
 			return false;
 
+		const std::optional<EditorSnapshot> before = TakeUndoSnapshot();
 		const SceneDocumentResult loaded = SceneDocument::Load(m_Scene, path);
 		if (!loaded.Ok)
 			return Fail(loaded.Error.empty() ? "Scene was not loaded" : loaded.Error);
@@ -634,8 +969,8 @@ namespace Tension::Editor
 		m_Viewport.ClearSelection();
 		SetAssetRoot(path.parent_path());
 		m_ScenePath = path;
-		m_Dirty = false;
-		return Succeed();
+		RememberSaved();
+		return CommitEdit(before);
 	}
 
 	bool EditorSession::EnterPlay()
@@ -695,10 +1030,11 @@ namespace Tension::Editor
 		if (!RequireEdit())
 			return false;
 
+		const std::optional<EditorSnapshot> before = TakeUndoSnapshot();
 		std::string error;
 		if (!m_Viewport.Translate(m_Scene, start, current, error))
 			return Fail(error);
-		return Edited();
+		return CommitEdit(before);
 	}
 
 	RenderWorld EditorSession::BuildRenderWorld(std::string& error)
@@ -725,9 +1061,32 @@ namespace Tension::Editor
 
 	ViewportAction EditorSession::ApplyViewportPointer(const ViewportPointer& pointer)
 	{
+		if (pointer.LeftPressed && m_UndoBatch == 0 && !m_Playing)
+			m_PointerBefore = TakeUndoSnapshot();
+
 		const ViewportAction action = m_Viewport.ApplyPointer(m_Scene, m_Meshes, pointer, !m_Playing);
 		if (action.TransformChanged)
+		{
 			m_Dirty = true;
+			if (m_UndoBatch > 0)
+				m_BatchChanged = true;
+			else
+				m_PointerChanged = true;
+		}
+		if (!pointer.LeftDown && m_UndoBatch == 0 && m_PointerChanged && m_PointerBefore.has_value())
+		{
+			EditorSnapshot snapshot = std::move(*m_PointerBefore);
+			m_PointerBefore.reset();
+			m_PointerChanged = false;
+			PushUndo(std::move(snapshot));
+			m_Dirty = !MatchesSaved();
+		}
+		else if (!pointer.LeftDown)
+		{
+			m_PointerBefore.reset();
+			m_PointerChanged = false;
+		}
+
 		if (action.TransformChanged || action.SelectionChanged)
 			m_LastError.clear();
 		return action;

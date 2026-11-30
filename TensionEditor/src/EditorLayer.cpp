@@ -5,17 +5,35 @@
 
 #include "Tension/Core/Application.h"
 #include "Tension/Core/CommandLine.h"
+#include "Tension/Core/FaultGuard.h"
 #include "Tension/Core/Log.h"
 #include "Tension/Platform/Window.h"
 
+#include <filesystem>
 #include <iostream>
 
 namespace Tension::Editor
 {
 
-	EditorLayer::EditorLayer() : Layer("Editor") {}
+	EditorLayer::EditorLayer() : Layer("Editor")
+	{
+		Log::SetSink(&EditorLayer::ReceiveLog, this);
+	}
 
-	EditorLayer::~EditorLayer() = default;
+	EditorLayer::~EditorLayer()
+	{
+		Log::SetSink(nullptr, nullptr);
+	}
+
+	void EditorLayer::ReceiveLog(::Tension::LogLevel level, ::Tension::LogChannel channel, std::string_view message,
+								 void* user)
+	{
+		(void)channel;
+		if (user == nullptr || message.empty())
+			return;
+
+		static_cast<EditorLayer*>(user)->m_Console.Push(level, message);
+	}
 
 	bool EditorLayer::RunStartup()
 	{
@@ -61,39 +79,124 @@ namespace Tension::Editor
 		return true;
 	}
 
+	void EditorLayer::AcquireJob(void* data)
+	{
+		auto* layer = static_cast<EditorLayer*>(data);
+		layer->m_Device = GraphicsDevice::Create(GraphicsApi::Vulkan);
+		if (layer->m_Device == nullptr)
+		{
+			layer->m_DeviceStatus = "Vulkan device was not created";
+			return;
+		}
+
+		layer->m_Renderer = std::make_unique<Renderer>(*layer->m_Device);
+		if (layer->m_Device->TryAcquire())
+			layer->m_DeviceStatus = "Vulkan device acquired";
+		else
+			layer->m_DeviceStatus = std::string(layer->m_Device->AcquireError());
+	}
+
 	void EditorLayer::EnsureDevice()
 	{
-		if (m_AcquireAttempted)
+		if (m_AcquireAttempted || m_DeviceAbandoned)
 			return;
 
 		m_AcquireAttempted = true;
-		m_Device = GraphicsDevice::Create(GraphicsApi::Vulkan);
-		if (m_Device == nullptr)
+		std::string fault;
+		if (!FaultGuard::Run(&EditorLayer::AcquireJob, this, fault))
 		{
-			m_DeviceStatus = "Vulkan device was not created";
+			AbandonDevice();
+			m_DeviceStatus = fault.empty() ? "Vulkan device fault" : fault;
+			TN_ERROR("{}", m_DeviceStatus);
 			return;
 		}
 
-		m_Renderer = std::make_unique<Renderer>(*m_Device);
-		if (m_Device->TryAcquire())
-			m_DeviceStatus = "Vulkan device acquired. The viewport image is rendered on the CPU.";
+		if (m_Device != nullptr && m_Device->IsAcquired())
+			TN_INFO("{}", m_DeviceStatus);
 		else
+			TN_WARN("{}", m_DeviceStatus);
+	}
+
+	void EditorLayer::SubmitJob(void* data)
+	{
+		auto* layer = static_cast<EditorLayer*>(data);
+		layer->m_FrameError.clear();
+		if (layer->m_Device == nullptr || layer->m_Renderer == nullptr || !layer->m_Device->IsAcquired())
+			return;
+
+		std::string worldError;
+		const RenderWorld world = layer->m_Session.BuildRenderWorld(worldError);
+		if (world.Width == 0 || world.Height == 0)
+			return;
+		if (!worldError.empty())
+			TN_WARN("{}", worldError);
+
+		const RenderSubmission submission = layer->m_Renderer->Draw(world);
+		if (submission.Gpu == GpuSubmitStatus::Failed)
 		{
-			m_DeviceStatus = std::string(m_Device->AcquireError());
-			TN_WARN("Editor viewport has no Vulkan device: {}", m_DeviceStatus);
+			layer->m_FrameError = submission.Error.empty() ? "Vulkan frame failed" : submission.Error;
+			return;
+		}
+		if (submission.Gpu != GpuSubmitStatus::Submitted)
+			return;
+
+		const std::size_t byteCount =
+			static_cast<std::size_t>(world.Width) * static_cast<std::size_t>(world.Height) * 4;
+		std::vector<std::uint8_t> pixels(byteCount);
+		std::string readError;
+		if (!layer->m_Device->ReadPresentedImage(pixels.data(), world.Width, world.Height, readError))
+		{
+			layer->m_FrameError = readError.empty() ? "Vulkan frame readback failed" : readError;
+			return;
+		}
+
+		layer->m_Presented = std::move(pixels);
+		layer->m_PresentedWidth = world.Width;
+		layer->m_PresentedHeight = world.Height;
+		layer->m_PresentedValid = true;
+	}
+
+	void EditorLayer::SubmitViewport()
+	{
+		if (m_GpuStopped || m_DeviceAbandoned || m_Device == nullptr || !m_Device->IsAcquired())
+			return;
+
+		std::string fault;
+		if (!FaultGuard::Run(&EditorLayer::SubmitJob, this, fault))
+		{
+			AbandonDevice();
+			m_DeviceStatus = fault.empty() ? "Vulkan frame fault" : fault;
+			TN_ERROR("{}", m_DeviceStatus);
+			return;
+		}
+
+		if (!m_FrameError.empty())
+		{
+			m_GpuStopped = true;
+			m_PresentedValid = false;
+			m_DeviceStatus = m_FrameError;
+			TN_ERROR("{}", m_DeviceStatus);
 		}
 	}
 
-	void EditorLayer::DrawViewport()
+	void EditorLayer::AbandonDevice()
 	{
-		if (m_Device == nullptr || m_Renderer == nullptr || !m_Device->IsAcquired())
+		// A fault inside the driver leaves the device unsafe to destroy.
+		m_DeviceAbandoned = true;
+		m_GpuStopped = true;
+		m_PresentedValid = false;
+		m_Renderer.release();
+		m_Device.release();
+	}
+
+	void EditorLayer::NoteScriptError()
+	{
+		const std::string& scriptError = m_Session.GetScene().GetLastScriptError();
+		if (scriptError.empty() || scriptError == m_NotedScriptError)
 			return;
 
-		std::string error;
-		const RenderWorld world = m_Session.BuildRenderWorld(error);
-		if (!error.empty())
-			TN_WARN("{}", error);
-		m_Renderer->Draw(world);
+		m_NotedScriptError = scriptError;
+		TN_ERROR("{}", scriptError);
 	}
 
 	void EditorLayer::OnUpdate(Timestep timestep)
@@ -103,13 +206,17 @@ namespace Tension::Editor
 			m_StartupDone = true;
 			if (!RunStartup())
 			{
-				Application::Get().SetExitCode(1);
-				Application::Get().Close();
+				if (Application::Get().GetSpec().Headless)
+				{
+					Application::Get().SetExitCode(1);
+					Application::Get().Close();
+				}
 				return;
 			}
 		}
 
 		m_Session.Tick(timestep);
+		NoteScriptError();
 		if (Application::Get().GetSpec().Headless)
 			return;
 
@@ -120,8 +227,19 @@ namespace Tension::Editor
 		EnsureDevice();
 		if (m_Interface == nullptr)
 			m_Interface = std::make_unique<EditorInterface>();
-		m_Interface->DrawFrame(m_Session, *window, m_DeviceStatus);
-		DrawViewport();
+
+		ViewportImage image;
+		const ViewportImage* shown = nullptr;
+		if (m_PresentedValid)
+		{
+			image.Rgba = m_Presented.data();
+			image.Width = m_PresentedWidth;
+			image.Height = m_PresentedHeight;
+			shown = &image;
+		}
+
+		m_Interface->DrawFrame(m_Session, *window, m_DeviceStatus, &m_Console, shown);
+		SubmitViewport();
 	}
 
 } // namespace Tension::Editor

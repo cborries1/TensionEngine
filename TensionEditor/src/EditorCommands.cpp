@@ -192,6 +192,32 @@ namespace Tension::Editor
 				return Done("ok " + EntityId(session.GetSelection()));
 			}
 
+			if (command == "duplicate")
+			{
+				if (tokens.size() != 1)
+					return Failed("duplicate takes no arguments");
+				const Entity entity = session.DuplicateSelection();
+				if (!entity)
+					return Failed(session.GetLastError());
+				const std::string name = session.GetScene().IsPrefab(entity) ? session.GetScene().GetPrefabName(entity)
+																			 : session.GetScene().GetTag(entity);
+				return Done("ok " + Quote(name));
+			}
+
+			if (command == "undo")
+			{
+				if (tokens.size() != 1)
+					return Failed("undo takes no arguments");
+				return Require(session.Undo(), session);
+			}
+
+			if (command == "redo")
+			{
+				if (tokens.size() != 1)
+					return Failed("redo takes no arguments");
+				return Require(session.Redo(), session);
+			}
+
 			if (command == "destroy")
 			{
 				if (tokens.size() != 1)

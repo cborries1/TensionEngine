@@ -171,16 +171,17 @@ def find_vulkan_loader(explicit: Path | None) -> Path:
         root = Path(sdk)
         candidates.extend(
             [
+                root / "runtime" / "x64" / "vulkan-1.dll",
+                root / "Runtime" / "x64" / "vulkan-1.dll",
                 root / "Bin" / "vulkan-1.dll",
                 root / "bin" / "vulkan-1.dll",
-                root / "runtime" / "x64" / "vulkan-1.dll",
                 root / "vulkan-1.dll",
             ]
         )
     vulkan_root = Path(r"C:\VulkanSDK")
     if vulkan_root.is_dir():
-        candidates.extend(sorted(vulkan_root.glob("*/Bin/vulkan-1.dll")))
         candidates.extend(sorted(vulkan_root.glob("*/runtime/x64/vulkan-1.dll")))
+        candidates.extend(sorted(vulkan_root.glob("*/Bin/vulkan-1.dll")))
     located = shutil.which("vulkan-1.dll")
     if located:
         candidates.append(Path(located))

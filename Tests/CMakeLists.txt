@@ -1,6 +1,8 @@
 add_executable(TensionTests
 	TestMain.cpp
 	Core/ApplicationTests.cpp
+	Core/LogTests.cpp
+	Core/FaultGuardTests.cpp
 	Core/CommandLineTests.cpp
 	Core/LayerStackTests.cpp
 	Math/MathTests.cpp
@@ -31,6 +33,7 @@ add_executable(TensionTests
 
 target_sources(TensionTests PRIVATE
 	"${CMAKE_SOURCE_DIR}/TensionEditor/src/EditorSession.cpp"
+	"${CMAKE_SOURCE_DIR}/TensionEditor/src/EditorConsole.cpp"
 	"${CMAKE_SOURCE_DIR}/TensionEditor/src/EditorCommands.cpp"
 	"${CMAKE_SOURCE_DIR}/TensionEditor/src/EditorViewport.cpp"
 	"${CMAKE_SOURCE_DIR}/TensionEditor/src/ViewportPicture.cpp"

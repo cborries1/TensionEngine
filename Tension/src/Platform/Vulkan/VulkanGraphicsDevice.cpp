@@ -4,7 +4,11 @@
 #include <vulkan/vulkan.hpp>
 VULKAN_HPP_DEFAULT_DISPATCH_LOADER_DYNAMIC_STORAGE
 
+#include "Tension/Core/Log.h"
+
 #include <cstdint>
+#include <cstring>
+#include <exception>
 #include <vector>
 
 namespace Tension
@@ -42,6 +46,28 @@ namespace Tension
 
 	} // namespace
 
+	void DeviceMessages::message(nvrhi::MessageSeverity severity, const char* messageText)
+	{
+		const char* text =
+			messageText != nullptr && messageText[0] != '\0' ? messageText : "Vulkan device reported an error";
+		if (!m_Text.empty())
+			m_Text += '\n';
+		m_Text += text;
+		if (severity == nvrhi::MessageSeverity::Error || severity == nvrhi::MessageSeverity::Fatal)
+		{
+			m_Error = true;
+			TN_CORE_ERROR("{}", text);
+		}
+		else if (severity == nvrhi::MessageSeverity::Warning)
+			TN_CORE_WARN("{}", text);
+	}
+
+	void DeviceMessages::Clear()
+	{
+		m_Error = false;
+		m_Text.clear();
+	}
+
 	GraphicsApi VulkanGraphicsDevice::GetApi() const
 	{
 		return GraphicsApi::Vulkan;
@@ -63,6 +89,7 @@ namespace Tension
 			return true;
 
 		m_AcquireError.clear();
+		m_Messages.Clear();
 
 		VkApplicationInfo application{};
 		application.sType = VK_STRUCTURE_TYPE_APPLICATION_INFO;
@@ -174,19 +201,58 @@ namespace Tension
 		description.transferQueue = queue;
 		description.transferQueueIndex = static_cast<int>(graphicsFamily);
 		description.bufferDeviceAddressSupported = true;
+		description.errorCB = &m_Messages;
 		VULKAN_HPP_DEFAULT_DISPATCHER.init(instance, vkGetInstanceProcAddr, device);
 
-		nvrhi::vulkan::DeviceHandle nvrhiDevice = nvrhi::vulkan::createDevice(description);
-		if (nvrhiDevice == nullptr)
+		nvrhi::vulkan::DeviceHandle nvrhiDevice;
+		try
+		{
+			nvrhiDevice = nvrhi::vulkan::createDevice(description);
+		}
+		catch (const std::exception& exception)
+		{
+			DestroyVulkan(instance, device);
+			m_AcquireError = exception.what();
+			return false;
+		}
+		catch (...)
 		{
 			DestroyVulkan(instance, device);
 			m_AcquireError = "NVRHI device creation failed";
 			return false;
 		}
 
+		if (nvrhiDevice == nullptr || m_Messages.HasError())
+		{
+			nvrhiDevice = nullptr;
+			DestroyVulkan(instance, device);
+			m_AcquireError = m_Messages.Text().empty() ? "NVRHI device creation failed" : m_Messages.Text();
+			return false;
+		}
+
 		m_Instance = instance;
 		m_VulkanDevice = device;
 		m_Device = nvrhiDevice;
+		return true;
+	}
+
+	bool VulkanGraphicsDevice::ReadPresentedImage(std::uint8_t* rgba, std::uint32_t width, std::uint32_t height,
+												  std::string& error)
+	{
+		const std::size_t byteCount = static_cast<std::size_t>(width) * static_cast<std::size_t>(height) * 4;
+		if (rgba == nullptr || width == 0 || height == 0)
+		{
+			error = "Presented image size is empty";
+			return false;
+		}
+		if (m_PresentedWidth != width || m_PresentedHeight != height || m_Presented.size() != byteCount)
+		{
+			error = m_ReadbackError.empty() ? "Presented image is not available" : m_ReadbackError;
+			return false;
+		}
+
+		std::memcpy(rgba, m_Presented.data(), byteCount);
+		error.clear();
 		return true;
 	}
 

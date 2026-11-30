@@ -4,6 +4,7 @@ add_executable(TensionEditor
 	src/EditorSession.cpp
 	src/EditorCommands.cpp
 	src/EditorViewport.cpp
+	src/EditorConsole.cpp
 	src/ViewportPicture.cpp
 	src/GuiDrawList.cpp
 	src/EditorInterface.cpp

@@ -9,6 +9,7 @@
 #include <cstdint>
 #include <memory>
 #include <string>
+#include <vector>
 
 namespace Tension
 {
@@ -59,9 +60,30 @@ namespace Tension
 		nvrhi::FramebufferHandle SsaoFramebuffer;
 		nvrhi::FramebufferHandle BlurFramebuffer;
 		nvrhi::FramebufferHandle PresentFramebuffer;
+		nvrhi::StagingTextureHandle PresentReadback;
 		std::uint32_t Width = 0;
 		std::uint32_t Height = 0;
 		std::uint32_t ShadowResolution = 0;
+	};
+
+	// Records NVRHI messages. A null callback is a null call inside NVRHI, so the device always has one.
+	class DeviceMessages final : public nvrhi::IMessageCallback
+	{
+	public:
+		void message(nvrhi::MessageSeverity severity, const char* messageText) override;
+		void Clear();
+		bool HasError() const
+		{
+			return m_Error;
+		}
+		const std::string& Text() const
+		{
+			return m_Text;
+		}
+
+	private:
+		bool m_Error = false;
+		std::string m_Text;
 	};
 
 	class VulkanGraphicsDevice : public GraphicsDevice
@@ -76,6 +98,8 @@ namespace Tension
 		bool CompilePbrShaders(std::string& error) override;
 		GpuSubmitStatus ExecutePbrFrame(const RenderWorld& world, const PreparedFrame& frame,
 										std::string& error) override;
+		bool ReadPresentedImage(std::uint8_t* rgba, std::uint32_t width, std::uint32_t height,
+								std::string& error) override;
 
 		nvrhi::DeviceHandle GetDevice() const
 		{
@@ -91,9 +115,14 @@ namespace Tension
 		VkDevice m_VulkanDevice = VK_NULL_HANDLE;
 		nvrhi::vulkan::DeviceHandle m_Device;
 		std::string m_AcquireError;
+		std::string m_ReadbackError;
 		PbrShaderBinaries m_Shaders;
 		bool m_ShadersCompiled = false;
 		std::unique_ptr<VulkanPbrResources> m_Pbr;
+		DeviceMessages m_Messages;
+		std::vector<std::uint8_t> m_Presented;
+		std::uint32_t m_PresentedWidth = 0;
+		std::uint32_t m_PresentedHeight = 0;
 	};
 
 } // namespace Tension

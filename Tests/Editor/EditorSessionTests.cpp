@@ -1,6 +1,7 @@
 #include <doctest/doctest.h>
 
 #include "EditorCommands.h"
+#include "EditorConsole.h"
 #include "EditorLayer.h"
 #include "EditorSession.h"
 
@@ -271,6 +272,65 @@ TEST_CASE("Editor layer runs a command file without a window")
 	CHECK(editor->GetSession().GetScene().GetBodyType(crate) == Tension::BodyType::Static);
 	CHECK(editor->GetSession().GetScene().HasComponent<Tension::BoxColliderComponent>(crate));
 	CHECK_FALSE(editor->GetSession().IsPlaying());
+}
+
+TEST_CASE("Editor undo restores a rename and a duplicate")
+{
+	const std::filesystem::path directory = std::filesystem::temp_directory_path() / "tension-editor-undo";
+	WriteTriangle(directory);
+
+	Tension::Editor::EditorSession session;
+	session.SetAssetRoot(directory);
+	const Tension::Entity entity = session.CreateEntity("Crate");
+	REQUIRE(entity);
+	CHECK(session.SetTranslation({1.0f, 2.0f, 3.0f}));
+	CHECK(session.SetMesh("triangle.gltf"));
+	CHECK(session.SetTag("Renamed"));
+	CHECK(session.Undo());
+	const Tension::Entity restored = session.GetSelection();
+	REQUIRE(session.GetScene().IsAlive(restored));
+	CHECK(session.GetScene().GetTag(restored) == "Crate");
+	CHECK(session.GetScene().GetTranslation(restored).x == doctest::Approx(1.0f));
+	CHECK(session.Redo());
+	CHECK(session.GetScene().GetTag(session.GetSelection()) == "Renamed");
+
+	const Tension::Entity source = session.GetSelection();
+	const Tension::Entity copy = session.DuplicateSelection();
+	REQUIRE(copy);
+	CHECK(copy != source);
+	CHECK(session.GetScene().GetTag(copy) == "Renamed Copy");
+	CHECK(session.GetScene().GetTranslation(copy).x == doctest::Approx(1.5f));
+	CHECK(session.GetScene().GetTranslation(copy).y == doctest::Approx(2.0f));
+	const Tension::MeshComponent* mesh = session.GetScene().TryGetComponent<Tension::MeshComponent>(copy);
+	REQUIRE(mesh != nullptr);
+	CHECK(mesh->AssetPath == "triangle.gltf");
+	CHECK(session.Undo());
+	CHECK_FALSE(session.GetScene().IsAlive(copy));
+	CHECK(session.GetScene().GetTag(session.GetSelection()) == "Renamed");
+}
+
+TEST_CASE("A coalesced edit is one undo step")
+{
+	Tension::Editor::EditorSession session;
+	REQUIRE(session.CreateEntity("Crate"));
+	session.BeginCoalesce();
+	CHECK(session.SetTranslation({1.0f, 0.0f, 0.0f}));
+	CHECK(session.SetTranslation({2.0f, 0.0f, 0.0f}));
+	session.EndCoalesce();
+	CHECK(session.GetScene().GetTranslation(session.GetSelection()).x == doctest::Approx(2.0f));
+	CHECK(session.Undo());
+	CHECK(session.GetScene().GetTranslation(session.GetSelection()).x == doctest::Approx(0.0f));
+	CHECK(session.GetScene().GetEntityCount() == 1);
+}
+
+TEST_CASE("Editor console records a device error")
+{
+	Tension::Editor::EditorConsole console;
+	console.Push(Tension::LogLevel::Error, "Vulkan device creation failed");
+	REQUIRE(console.Lines().size() == 1);
+	CHECK(console.Lines()[0].find("Vulkan device creation failed") != std::string::npos);
+	console.Clear();
+	CHECK(console.Lines().empty());
 }
 
 TEST_CASE("Runtime executable has no editor command surface")

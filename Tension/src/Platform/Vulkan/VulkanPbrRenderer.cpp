@@ -478,6 +478,7 @@ namespace Tension
 	{
 		if (!IsAcquired())
 			return GpuSubmitStatus::NotAcquired;
+		m_Messages.Clear();
 		if (frame.Environment == nullptr || !frame.Environment->IsValid())
 		{
 			error = "Image-based light is missing";
@@ -547,6 +548,12 @@ namespace Tension
 				CreateTarget(device, frame.Width, frame.Height, nvrhi::Format::R16_FLOAT, false, "SsaoBlur");
 			resources.Present =
 				CreateTarget(device, frame.Width, frame.Height, nvrhi::Format::RGBA8_UNORM, false, "Present");
+			nvrhi::TextureDesc readback;
+			readback.setWidth(frame.Width)
+				.setHeight(frame.Height)
+				.setFormat(nvrhi::Format::RGBA8_UNORM)
+				.setDebugName("PresentReadback");
+			resources.PresentReadback = device->createStagingTexture(readback, nvrhi::CpuAccessMode::Read);
 			nvrhi::FramebufferDesc geometry;
 			geometry.addColorAttachment(resources.Direct)
 				.addColorAttachment(resources.Indirect)
@@ -772,10 +779,57 @@ namespace Tension
 		commands->setGraphicsState(tonemapState);
 		commands->setPushConstants(tonemapPush, sizeof(tonemapPush));
 		commands->draw(nvrhi::DrawArguments().setVertexCount(3));
+		if (resources.PresentReadback)
+		{
+			commands->setTextureState(resources.Present, nvrhi::AllSubresources, nvrhi::ResourceStates::CopySource);
+			commands->copyTexture(resources.PresentReadback, nvrhi::TextureSlice(), resources.Present,
+								  nvrhi::TextureSlice());
+		}
 		commands->close();
 
 		device->executeCommandList(commands);
+		if (m_Messages.HasError())
+		{
+			error = m_Messages.Text();
+			return GpuSubmitStatus::Failed;
+		}
+
 		device->waitForIdle();
+		if (m_Messages.HasError())
+		{
+			error = m_Messages.Text();
+			return GpuSubmitStatus::Failed;
+		}
+
+		m_ReadbackError.clear();
+		if (resources.PresentReadback)
+		{
+			std::size_t rowPitch = 0;
+			void* mapped = device->mapStagingTexture(resources.PresentReadback, nvrhi::TextureSlice(),
+													 nvrhi::CpuAccessMode::Read, &rowPitch);
+			const std::size_t packed =
+				static_cast<std::size_t>(frame.Width) * static_cast<std::size_t>(frame.Height) * 4;
+			const std::size_t minimumPitch = static_cast<std::size_t>(frame.Width) * 4;
+			if (mapped == nullptr || rowPitch < minimumPitch)
+				m_ReadbackError = "Vulkan frame readback failed";
+			else
+			{
+				m_Presented.resize(packed);
+				const auto* rows = static_cast<const std::uint8_t*>(mapped);
+				for (std::uint32_t y = 0; y < frame.Height; ++y)
+				{
+					std::memcpy(m_Presented.data() + static_cast<std::size_t>(y) * minimumPitch,
+								rows + static_cast<std::size_t>(y) * rowPitch, minimumPitch);
+				}
+				m_PresentedWidth = frame.Width;
+				m_PresentedHeight = frame.Height;
+			}
+			if (mapped != nullptr)
+				device->unmapStagingTexture(resources.PresentReadback);
+		}
+		else
+			m_ReadbackError = "Vulkan frame readback was not created";
+
 		return GpuSubmitStatus::Submitted;
 	}
 
