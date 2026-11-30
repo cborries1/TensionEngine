@@ -638,6 +638,43 @@ TEST_CASE("Rotate and scale gizmos undo the shape and its child")
 		  doctest::Approx(2.0f).epsilon(0.05));
 }
 
+TEST_CASE("Play shows the scene camera and the authored light")
+{
+	Tension::Editor::EditorSession session;
+	const Tension::Entity cameraEntity = session.CreateCamera();
+	REQUIRE(cameraEntity);
+	CHECK(session.SetTranslation({4.0f, 1.0f, 0.0f}));
+	std::string error;
+	const Tension::RenderWorld editing = session.BuildRenderWorld(error);
+	CHECK(error.empty());
+	CHECK(editing.SceneCamera.Position().x == doctest::Approx(0.0f).epsilon(0.05));
+	CHECK(editing.Sun.Direction.y == doctest::Approx(-1.0f));
+
+	CHECK(session.EnterPlay());
+	const Tension::RenderWorld playing = session.BuildRenderWorld(error);
+	CHECK(playing.SceneCamera.Position().x == doctest::Approx(4.0f));
+	CHECK(playing.SceneCamera.Position().y == doctest::Approx(1.0f));
+	CHECK(session.StopPlay());
+	const Tension::RenderWorld stopped = session.BuildRenderWorld(error);
+	CHECK(stopped.SceneCamera.Position().x == doctest::Approx(0.0f).epsilon(0.05));
+
+	CHECK(session.Select(session.GetScene().FindEntity("Camera")));
+	const Tension::Entity light = session.CreateLight();
+	REQUIRE(light);
+	Tension::DirectionalLightComponent dim;
+	dim.Color = {0.1f, 0.2f, 0.3f};
+	dim.Intensity = 3.0f;
+	CHECK(session.SetLight(dim));
+	const Tension::RenderWorld lit = session.BuildRenderWorld(error);
+	CHECK(lit.Sun.Color.z == doctest::Approx(0.3f));
+	CHECK(lit.Sun.Intensity == doctest::Approx(3.0f));
+	CHECK(glm::length(lit.Sun.Direction - glm::normalize(Tension::Vector3(-0.3f, -1.0f, -0.2f))) < 0.05f);
+	CHECK(session.Undo());
+	const Tension::RenderWorld restored = session.BuildRenderWorld(error);
+	CHECK(glm::length(restored.Sun.Direction - glm::normalize(Tension::Vector3(-0.3f, -1.0f, -0.2f))) < 0.05f);
+	CHECK(restored.Sun.Intensity == doctest::Approx(1.0f));
+}
+
 TEST_CASE("Editor console records a device error")
 {
 	Tension::Editor::EditorConsole console;

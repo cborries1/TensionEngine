@@ -126,6 +126,29 @@ namespace Tension
 		std::string AssetPath;
 	};
 
+	// Perspective view. FieldOfView is the vertical angle in radians.
+	// The entity faces along local -Z, and local +Y is up.
+	// The primary camera is the play view. When none is primary, the first camera is used.
+	struct CameraComponent
+	{
+		static constexpr std::string_view TypeName = "Camera";
+
+		float FieldOfView = Pi * 0.5f;
+		float NearPlane = 0.1f;
+		float FarPlane = 100.0f;
+		bool Primary = true;
+	};
+
+	// A directional light aimed along the entity's local -Z.
+	// Color is linear RGB. Intensity scales that color.
+	struct DirectionalLightComponent
+	{
+		static constexpr std::string_view TypeName = "DirectionalLight";
+
+		Vector3 Color{1.0f, 1.0f, 1.0f};
+		float Intensity = 1.0f;
+	};
+
 	// Metallic-roughness factors authored on an entity.
 	// At draw time they replace the factors on every material of the entity's mesh.
 	// Texture bindings, alpha mode, and the normal scale stay on the imported mesh.

@@ -41,6 +41,10 @@ namespace Tension
 			PrimitiveComponent Primitive{};
 			bool HasMaterial = false;
 			MaterialComponent Material{};
+			bool HasCamera = false;
+			CameraComponent Camera{};
+			bool HasLight = false;
+			DirectionalLightComponent Light{};
 			bool HasScript = false;
 			ScriptComponent Script{};
 		};
@@ -426,6 +430,55 @@ namespace Tension
 				return true;
 			}
 
+			if (keyword == "camera")
+			{
+				if (tokens.size() != 5)
+				{
+					error = "camera expects field of view, near, far, and primary";
+					return false;
+				}
+				float values[3] = {};
+				if (!ParseFloat(tokens[1], values[0]) || !ParseFloat(tokens[2], values[1]) ||
+					!ParseFloat(tokens[3], values[2]))
+				{
+					error = "camera value is not a number";
+					return false;
+				}
+				if (tokens[4] != "0" && tokens[4] != "1")
+				{
+					error = "camera primary is not 0 or 1";
+					return false;
+				}
+				entity.Camera.FieldOfView = values[0];
+				entity.Camera.NearPlane = values[1];
+				entity.Camera.FarPlane = values[2];
+				entity.Camera.Primary = tokens[4] == "1";
+				entity.HasCamera = true;
+				return true;
+			}
+
+			if (keyword == "light")
+			{
+				if (tokens.size() != 5)
+				{
+					error = "light expects a color and an intensity";
+					return false;
+				}
+				float values[4] = {};
+				for (std::size_t index = 0; index < 4; ++index)
+				{
+					if (!ParseFloat(tokens[index + 1], values[index]))
+					{
+						error = "light value is not a number";
+						return false;
+					}
+				}
+				entity.Light.Color = Vector3(values[0], values[1], values[2]);
+				entity.Light.Intensity = values[3];
+				entity.HasLight = true;
+				return true;
+			}
+
 			if (keyword == "script")
 			{
 				if (tokens.size() != 2)
@@ -641,6 +694,10 @@ namespace Tension
 					scene.AddComponent(entity, parsedEntity.Primitive);
 				if (parsedEntity.HasMaterial)
 					scene.AddComponent(entity, parsedEntity.Material);
+				if (parsedEntity.HasCamera)
+					scene.AddComponent(entity, parsedEntity.Camera);
+				if (parsedEntity.HasLight)
+					scene.AddComponent(entity, parsedEntity.Light);
 				if (parsedEntity.HasScript)
 					scene.SetScript(entity, parsedEntity.Script.Source);
 				created.push_back(entity);
@@ -847,6 +904,35 @@ namespace Tension
 				body += FormatFloat(material->RoughnessFactor);
 				body += " ";
 				body += FormatVector(material->EmissiveFactor);
+				body += "\n";
+			}
+			if (const CameraComponent* camera = scene.TryGetComponent<CameraComponent>(entity))
+			{
+				if (!std::isfinite(camera->FieldOfView) || !std::isfinite(camera->NearPlane) ||
+					!std::isfinite(camera->FarPlane))
+				{
+					result.Error = "Camera value is not finite";
+					return result;
+				}
+				body += "camera ";
+				body += FormatFloat(camera->FieldOfView);
+				body += " ";
+				body += FormatFloat(camera->NearPlane);
+				body += " ";
+				body += FormatFloat(camera->FarPlane);
+				body += camera->Primary ? " 1\n" : " 0\n";
+			}
+			if (const DirectionalLightComponent* light = scene.TryGetComponent<DirectionalLightComponent>(entity))
+			{
+				if (!RequireFinite(light->Color, "Light color", error) || !std::isfinite(light->Intensity))
+				{
+					result.Error = error.empty() ? "Light value is not finite" : error;
+					return result;
+				}
+				body += "light ";
+				body += FormatVector(light->Color);
+				body += " ";
+				body += FormatFloat(light->Intensity);
 				body += "\n";
 			}
 			if (const ScriptComponent* script = scene.TryGetComponent<ScriptComponent>(entity))

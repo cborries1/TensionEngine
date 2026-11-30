@@ -1,6 +1,7 @@
 #include "EditorViewport.h"
 
 #include "Tension/Math/Math.h"
+#include "Tension/Scene/SceneView.h"
 
 #include <algorithm>
 #include <cmath>
@@ -117,6 +118,18 @@ namespace Tension::Editor
 		m_AssetRoot = root;
 	}
 
+	void EditorViewport::SetPlayCamera(const Camera& camera)
+	{
+		m_PlayCamera = camera;
+		if (m_Drag == ViewportDrag::Orbit || m_Drag == ViewportDrag::Pan)
+			m_Drag = ViewportDrag::None;
+	}
+
+	void EditorViewport::ClearPlayCamera()
+	{
+		m_PlayCamera.reset();
+	}
+
 	void EditorViewport::SetTool(ViewportTool tool)
 	{
 		m_Tool = tool;
@@ -194,11 +207,12 @@ namespace Tension::Editor
 		GizmoRay ray;
 		Vector3 origin;
 		Vector3 direction(0.0f, 0.0f, -1.0f);
-		if (!m_Camera.ScreenPointToRay(x, y, static_cast<float>(m_Width), static_cast<float>(m_Height), origin,
-									   direction))
+		const Camera& camera = GetViewCamera();
+		if (!camera.ScreenPointToRay(x, y, static_cast<float>(m_Width), static_cast<float>(m_Height), origin,
+									 direction))
 		{
-			ray.Origin = m_Camera.Position();
-			ray.Direction = SafeNormalize(m_Pivot - m_Camera.Position(), direction);
+			ray.Origin = camera.Position();
+			ray.Direction = SafeNormalize(m_Pivot - camera.Position(), direction);
 			return ray;
 		}
 
@@ -368,7 +382,8 @@ namespace Tension::Editor
 		if (m_Width == 0 || m_Height == 0)
 			return action;
 
-		if (std::isfinite(pointer.Scroll) && pointer.Scroll != 0.0f)
+		const bool playView = m_PlayCamera.has_value();
+		if (!playView && std::isfinite(pointer.Scroll) && pointer.Scroll != 0.0f)
 		{
 			m_Distance *= std::exp(-pointer.Scroll * 0.15f);
 			UpdateCamera();
@@ -377,13 +392,13 @@ namespace Tension::Editor
 
 		const bool transformDrag =
 			m_Drag == ViewportDrag::Translate || m_Drag == ViewportDrag::Rotate || m_Drag == ViewportDrag::Scale;
-		if (pointer.RightPressed && !transformDrag)
+		if (!playView && pointer.RightPressed && !transformDrag)
 		{
 			m_Drag = ViewportDrag::Orbit;
 			m_LastPointerX = pointer.X;
 			m_LastPointerY = pointer.Y;
 		}
-		if (pointer.MiddlePressed && !transformDrag)
+		if (!playView && pointer.MiddlePressed && !transformDrag)
 		{
 			m_Drag = ViewportDrag::Pan;
 			m_LastPointerX = pointer.X;
@@ -414,9 +429,9 @@ namespace Tension::Editor
 			}
 		}
 
-		if (m_Drag == ViewportDrag::Orbit && pointer.RightDown)
+		if (!playView && m_Drag == ViewportDrag::Orbit && pointer.RightDown)
 			action.CameraMoved = OrbitTo(pointer.X, pointer.Y) || action.CameraMoved;
-		else if (m_Drag == ViewportDrag::Pan && pointer.MiddleDown)
+		else if (!playView && m_Drag == ViewportDrag::Pan && pointer.MiddleDown)
 			action.CameraMoved = PanTo(pointer.X, pointer.Y) || action.CameraMoved;
 		else if (allowEdit && pointer.LeftDown && scene.IsAlive(m_Selection) &&
 				 (m_Drag == ViewportDrag::Translate || m_Drag == ViewportDrag::Rotate || m_Drag == ViewportDrag::Scale))
@@ -437,10 +452,10 @@ namespace Tension::Editor
 	{
 		error.clear();
 		RenderWorld world;
-		world.SceneCamera = m_Camera;
+		world.SceneCamera = GetViewCamera();
+		world.Sun = SceneDirectionalLight(scene);
 		world.Width = m_Width;
 		world.Height = m_Height;
-		world.Sun.Direction = Vector3(-0.3f, -1.0f, -0.2f);
 
 		for (const Entity entity : scene.GetEntities())
 		{

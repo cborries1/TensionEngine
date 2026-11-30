@@ -363,7 +363,7 @@ namespace Tension::Editor
 
 			const Vector3 origin = scene.GetTranslation(viewport.GetSelection());
 			const float length = viewport.GizmoLength(scene);
-			const Camera& camera = viewport.GetCamera();
+			const Camera& camera = viewport.GetViewCamera();
 			const GizmoAxis axes[] = {GizmoAxis::X, GizmoAxis::Y, GizmoAxis::Z};
 			if (viewport.GetTool() == ViewportTool::Rotate)
 			{
@@ -421,7 +421,7 @@ namespace Tension::Editor
 		}
 
 		std::vector<float> depth(pixelCount, 0.0f);
-		const Camera& camera = viewport.GetCamera();
+		const Camera& camera = viewport.GetViewCamera();
 		if (!camera.IsValid())
 			return;
 
@@ -457,10 +457,10 @@ namespace Tension::Editor
 			return;
 
 		std::vector<float> depth(static_cast<std::size_t>(width) * height, 0.0f);
-		if (grid && viewport.GetCamera().IsValid())
-			DrawGrid(viewport.GetCamera(), rgba, depth, width, height);
-		if (selection != nullptr && viewport.GetCamera().IsValid())
-			DrawSelection(viewport.GetCamera(), *selection, rgba, depth, width, height);
+		if (grid && viewport.GetViewCamera().IsValid())
+			DrawGrid(viewport.GetViewCamera(), rgba, depth, width, height);
+		if (selection != nullptr && viewport.GetViewCamera().IsValid())
+			DrawSelection(viewport.GetViewCamera(), *selection, rgba, depth, width, height);
 		DrawGizmo(viewport, scene, rgba, depth, width, height);
 	}
 
