@@ -175,6 +175,64 @@ TEST_CASE("Viewport pointer selects and transforms the entity")
 	CHECK(session.StopPlay());
 }
 
+TEST_CASE("The editor window builds, saves, and plays a scene")
+{
+	Tension::Editor::EditorSession session;
+	Tension::Editor::EditorInterface interface;
+	ImGui::GetIO().DisplaySize = ImVec2(1440.0f, 900.0f);
+	ImGui::NewFrame();
+	interface.Draw(session, "CPU viewport");
+	ImGui::Render();
+	CHECK(ImGui::FindWindowByName("Hierarchy") != nullptr);
+	CHECK(session.GetScene().GetEntityCount() == 0);
+
+	REQUIRE(session.CreateShape(Tension::PrimitiveShape::Plane));
+	CHECK(session.FrameSelection());
+	REQUIRE(session.CreateShape(Tension::PrimitiveShape::Cube));
+	CHECK(session.FrameSelection());
+	CHECK(session.SetTranslation({0.0f, 3.0f, 0.0f}));
+	CHECK(session.AddRigidBody(Tension::BodyType::Dynamic));
+
+	const std::filesystem::path path = std::filesystem::temp_directory_path() / "tension-window-scene" / "drop.tscene";
+	std::filesystem::create_directories(path.parent_path());
+	CHECK(session.Save(path));
+	CHECK_FALSE(session.IsDirty());
+	CHECK(session.GetScenePath() == path);
+
+	ImGui::NewFrame();
+	interface.Draw(session, "CPU viewport");
+	ImGui::Render();
+	CHECK(ImGui::FindWindowByName("Inspector") != nullptr);
+	CHECK(session.GetScene().FindEntity("Cube"));
+	CHECK(session.GetScene().FindEntity("Plane"));
+
+	CHECK(session.EnterPlay());
+	const float start = session.GetScene().GetTranslation(session.GetScene().FindEntity("Cube")).y;
+	bool played = true;
+	for (int step = 0; step < 90; ++step)
+		played = session.StepPlay(1.0f / 60.0f) && played;
+	CHECK(played);
+	CHECK(session.GetScene().GetTranslation(session.GetScene().FindEntity("Cube")).y < start);
+
+	ImGui::NewFrame();
+	interface.Draw(session, "CPU viewport");
+	ImGui::Render();
+	CHECK(ImGui::FindWindowByName("Status") != nullptr);
+
+	CHECK(session.StopPlay());
+	CHECK(session.GetScene().GetTranslation(session.GetScene().FindEntity("Cube")).y ==
+		  doctest::Approx(3.0f).epsilon(1.0e-3));
+
+	Tension::Editor::EditorSession loaded;
+	CHECK(loaded.Load(path));
+	const Tension::Entity cube = loaded.GetScene().FindEntity("Cube");
+	REQUIRE(cube);
+	CHECK(loaded.GetScene().GetTranslation(cube).y == doctest::Approx(3.0f));
+	const Tension::RigidBodyComponent* body = loaded.GetScene().TryGetComponent<Tension::RigidBodyComponent>(cube);
+	REQUIRE(body != nullptr);
+	CHECK(body->Type == Tension::BodyType::Dynamic);
+}
+
 TEST_CASE("Editor interface builds the hierarchy, viewport, and inspector")
 {
 	Tension::Editor::EditorSession session;
