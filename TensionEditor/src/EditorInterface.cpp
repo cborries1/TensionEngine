@@ -863,11 +863,11 @@ namespace Tension::Editor
 		ImGui::Separator();
 		if (CameraComponent* camera = scene.TryGetComponent<CameraComponent>(entity))
 		{
-			float degrees = glm::degrees(camera->FieldOfView);
-			if (ImGui::DragFloat("Field of View", &degrees, 0.5f, 1.0f, 179.0f))
+			float fieldOfViewDegrees = glm::degrees(camera->FieldOfView);
+			if (ImGui::DragFloat("Field of View", &fieldOfViewDegrees, 0.5f, 1.0f, 179.0f))
 			{
 				CameraComponent updated = *camera;
-				updated.FieldOfView = glm::radians(degrees);
+				updated.FieldOfView = glm::radians(fieldOfViewDegrees);
 				session.SetCamera(updated);
 			}
 			float nearPlane = camera->NearPlane;
