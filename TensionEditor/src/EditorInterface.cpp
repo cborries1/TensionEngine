@@ -304,7 +304,19 @@ namespace Tension::Editor
 
 		float StatusHeight()
 		{
-			return ImGui::GetFrameHeight() + ImGui::GetStyle().WindowPadding.y * 2.0f;
+			const ImGuiStyle& style = ImGui::GetStyle();
+			return ImGui::GetFrameHeight() * 2.0f + style.ItemSpacing.y + style.WindowPadding.y * 2.0f;
+		}
+
+		float ToolbarHeight()
+		{
+			const ImGuiStyle& style = ImGui::GetStyle();
+			return ImGui::GetFrameHeight() * 2.0f + style.ItemSpacing.y + style.WindowPadding.y * 2.0f;
+		}
+
+		void SectionLabel(const char* label)
+		{
+			ImGui::SeparatorText(label);
 		}
 
 		AssetKind KindFor(const std::filesystem::path& path, bool directory)
@@ -381,9 +393,22 @@ namespace Tension::Editor
 		io.BackendFlags |= ImGuiBackendFlags_RendererHasVtxOffset;
 		ImGui::StyleColorsDark();
 		ImGuiStyle& style = ImGui::GetStyle();
+		style.ScaleAllSizes(1.2f);
+		io.FontGlobalScale = 1.2f;
 		style.WindowRounding = 0.0f;
-		style.FrameRounding = 2.0f;
-		style.Colors[ImGuiCol_WindowBg] = ImVec4(0.11f, 0.11f, 0.12f, 1.0f);
+		style.FrameRounding = 4.0f;
+		style.GrabRounding = 3.0f;
+		style.Colors[ImGuiCol_Text] = ImVec4(0.93f, 0.93f, 0.94f, 1.0f);
+		style.Colors[ImGuiCol_WindowBg] = ImVec4(0.14f, 0.14f, 0.15f, 1.0f);
+		style.Colors[ImGuiCol_ChildBg] = ImVec4(0.16f, 0.16f, 0.17f, 1.0f);
+		style.Colors[ImGuiCol_TitleBg] = ImVec4(0.10f, 0.11f, 0.12f, 1.0f);
+		style.Colors[ImGuiCol_TitleBgActive] = ImVec4(0.16f, 0.28f, 0.42f, 1.0f);
+		style.Colors[ImGuiCol_Header] = ImVec4(0.20f, 0.32f, 0.46f, 1.0f);
+		style.Colors[ImGuiCol_HeaderHovered] = ImVec4(0.26f, 0.40f, 0.56f, 1.0f);
+		style.Colors[ImGuiCol_Button] = ImVec4(0.22f, 0.24f, 0.28f, 1.0f);
+		style.Colors[ImGuiCol_ButtonHovered] = ImVec4(0.28f, 0.36f, 0.48f, 1.0f);
+		style.Colors[ImGuiCol_ButtonActive] = ImVec4(0.18f, 0.40f, 0.62f, 1.0f);
+		style.Colors[ImGuiCol_FrameBg] = ImVec4(0.18f, 0.18f, 0.20f, 1.0f);
 
 		unsigned char* pixels = nullptr;
 		int width = 0;
@@ -634,10 +659,83 @@ namespace Tension::Editor
 		ImGui::EndMainMenuBar();
 	}
 
+	void EditorInterface::DrawToolbar(EditorSession& session)
+	{
+		const ImGuiViewport* view = ImGui::GetMainViewport();
+		const float height = ToolbarHeight();
+		ImGui::SetNextWindowPos(view->WorkPos);
+		ImGui::SetNextWindowSize(ImVec2(view->WorkSize.x, height));
+		ImGui::SetNextWindowViewport(view->ID);
+		const ImGuiWindowFlags flags = ImGuiWindowFlags_NoDocking | ImGuiWindowFlags_NoTitleBar |
+									   ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove |
+									   ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoCollapse;
+		ImGui::Begin("Toolbar", nullptr, flags);
+
+		ImGui::BeginDisabled(session.IsPlaying());
+		if (ImGui::Button("Play"))
+			session.EnterPlay();
+		ImGui::SameLine();
+		if (ImGui::Button("Save"))
+			RequestSave(session);
+		ImGui::EndDisabled();
+		ImGui::SameLine();
+		ImGui::BeginDisabled(!session.IsPlaying());
+		if (ImGui::Button("Stop"))
+			session.StopPlay();
+		ImGui::EndDisabled();
+
+		ImGui::SameLine();
+		ImGui::TextUnformatted("Tool");
+		ImGui::SameLine();
+		const ViewportTool tool = session.GetViewport().GetTool();
+		if (ImGui::RadioButton("Translate", tool == ViewportTool::Translate))
+			session.GetViewport().SetTool(ViewportTool::Translate);
+		ImGui::SameLine();
+		if (ImGui::RadioButton("Rotate", tool == ViewportTool::Rotate))
+			session.GetViewport().SetTool(ViewportTool::Rotate);
+		ImGui::SameLine();
+		if (ImGui::RadioButton("Scale", tool == ViewportTool::Scale))
+			session.GetViewport().SetTool(ViewportTool::Scale);
+
+		ImGui::SameLine();
+		ImGui::BeginDisabled(session.IsPlaying());
+		if (ImGui::Button("Duplicate"))
+			session.DuplicateSelection();
+		ImGui::SameLine();
+		if (ImGui::Button("Delete"))
+			session.DestroySelection();
+		ImGui::EndDisabled();
+
+		ImGui::BeginDisabled(session.IsPlaying());
+		ImGui::TextUnformatted("Create");
+		ImGui::SameLine();
+		if (ImGui::Button("Empty") && session.CreateEntity("Entity"))
+			session.FrameSelection();
+		ImGui::SameLine();
+		if (ImGui::Button("Cube") && session.CreateShape(PrimitiveShape::Cube))
+			session.FrameSelection();
+		ImGui::SameLine();
+		if (ImGui::Button("Sphere") && session.CreateShape(PrimitiveShape::Sphere))
+			session.FrameSelection();
+		ImGui::SameLine();
+		if (ImGui::Button("Plane") && session.CreateShape(PrimitiveShape::Plane))
+			session.FrameSelection();
+		ImGui::SameLine();
+		if (ImGui::Button("Camera") && session.CreateCamera())
+			session.FrameSelection();
+		ImGui::SameLine();
+		if (ImGui::Button("Light") && session.CreateLight())
+			session.FrameSelection();
+		ImGui::EndDisabled();
+
+		ImGui::End();
+	}
+
 	void EditorInterface::DrawHierarchy(EditorSession& session)
 	{
 		ImGui::Begin("Hierarchy", nullptr, PanelFlags());
 
+		SectionLabel("Create");
 		ImGui::BeginDisabled(session.IsPlaying());
 		if (ImGui::Button("Empty") && session.CreateEntity("Entity"))
 			session.FrameSelection();
@@ -662,6 +760,7 @@ namespace Tension::Editor
 		if (ImGui::Button("Delete"))
 			session.DestroySelection();
 		ImGui::EndDisabled();
+		SectionLabel("Objects");
 
 		const Scene& scene = session.GetScene();
 		if (scene.GetEntityCount() == 0)
@@ -749,6 +848,8 @@ namespace Tension::Editor
 		ImGui::SameLine();
 		if (ImGui::RadioButton("Scale", tool == ViewportTool::Scale))
 			session.GetViewport().SetTool(ViewportTool::Scale);
+		ImGui::SameLine();
+		ImGui::TextUnformatted("Right mouse orbits. Middle mouse pans. Wheel zooms.");
 
 		const ImVec2 origin = ImGui::GetCursorScreenPos();
 		const ImVec2 available = ImGui::GetContentRegionAvail();
@@ -829,6 +930,7 @@ namespace Tension::Editor
 
 		Scene& scene = session.GetScene();
 		ImGui::BeginDisabled(session.IsPlaying());
+		SectionLabel("Scene");
 		Vector3 gravity = scene.GetGravity();
 		DragVector("Gravity", gravity, [&session](Vector3 value) { session.SetGravity(value); });
 		const SceneLighting& lighting = scene.GetLighting();
@@ -848,7 +950,7 @@ namespace Tension::Editor
 			return;
 		}
 
-		ImGui::Separator();
+		SectionLabel("Object");
 		if (EditedText("Name", m_Tag.Value, false))
 			session.SetTag(m_Tag.Value);
 		Note(m_Tag);
@@ -873,6 +975,7 @@ namespace Tension::Editor
 		if (!session.GetLastError().empty())
 			ImGui::TextColored(ImVec4(1.0f, 0.45f, 0.35f, 1.0f), "%s", session.GetLastError().c_str());
 
+		SectionLabel("Transform");
 		DragVector("Translation", scene.GetTranslation(entity),
 				   [&session](Vector3 value) { session.SetTranslation(value); });
 		const Vector3 euler = scene.GetRotationEuler(entity);
@@ -965,12 +1068,14 @@ namespace Tension::Editor
 		}
 
 		ImGui::Separator();
+		SectionLabel("Mesh");
 		if (EditedText("Mesh", m_MeshPath.Value, false))
 			session.SetMesh(m_MeshPath.Value);
 		Note(m_MeshPath);
 		if (scene.HasComponent<MeshComponent>(entity) && ImGui::Button("Remove Mesh"))
 			session.RemoveMesh();
 
+		SectionLabel("Material");
 		MaterialComponent material;
 		if (const MaterialComponent* existing = scene.TryGetComponent<MaterialComponent>(entity))
 			material = *existing;
@@ -991,7 +1096,7 @@ namespace Tension::Editor
 		if (scene.HasComponent<MaterialComponent>(entity) && ImGui::Button("Remove Material"))
 			session.RemoveMaterial();
 
-		ImGui::Separator();
+		SectionLabel("Physics");
 		if (const RigidBodyComponent* rigid = scene.TryGetComponent<RigidBodyComponent>(entity))
 		{
 			const char* types[] = {"Static", "Kinematic", "Dynamic"};
@@ -1023,7 +1128,7 @@ namespace Tension::Editor
 		else if (ImGui::Button("Add Rigid Body"))
 			session.AddRigidBody(BodyType::Dynamic);
 
-		ImGui::Separator();
+		SectionLabel("Colliders");
 		if (BoxColliderComponent* box = scene.TryGetComponent<BoxColliderComponent>(entity))
 		{
 			DragVector("Box Half Extents", box->HalfExtents,
@@ -1127,7 +1232,7 @@ namespace Tension::Editor
 				session.RemoveColliders();
 		}
 
-		ImGui::Separator();
+		SectionLabel("Script");
 		if (EditedText("Script Name", m_ScriptName.Value, false) && scene.HasComponent<ScriptComponent>(entity))
 			session.SetScriptName(m_ScriptName.Value);
 		Note(m_ScriptName);
@@ -1145,7 +1250,7 @@ namespace Tension::Editor
 		if (scene.HasComponent<ScriptComponent>(entity) && ImGui::Button("Remove Script"))
 			session.RemoveScript();
 
-		ImGui::Separator();
+		SectionLabel("Sound");
 		if (const SoundComponent* sound = scene.TryGetComponent<SoundComponent>(entity))
 		{
 			ImGui::Text("Sound: %s", sound->AssetPath.c_str());
@@ -1199,19 +1304,18 @@ namespace Tension::Editor
 		else if (ImGui::Button("Stop"))
 			session.StopPlay();
 		ImGui::SameLine();
-		ImGui::TextUnformatted(session.IsPlaying() ? "Playing" : "Editing");
+		ImGui::Text("Mode: %s", session.IsPlaying() ? "Playing" : "Editing");
 		ImGui::SameLine();
 		const std::string sceneName =
 			session.GetScenePath().empty() ? "Untitled" : session.GetScenePath().filename().string();
-		ImGui::Text("%s%s", sceneName.c_str(), session.IsDirty() ? " *" : "");
+		ImGui::Text("Scene: %s%s", sceneName.c_str(), session.IsDirty() ? " *" : "");
+		ImGui::Text("View: %s", m_RendererPicture ? "Vulkan renderer" : "CPU picture");
 		ImGui::SameLine();
-		ImGui::TextUnformatted(m_RendererPicture ? "Vulkan viewport" : "CPU viewport");
-		ImGui::SameLine();
-		ImGui::TextUnformatted(deviceStatus.data(), deviceStatus.data() + deviceStatus.size());
+		ImGui::Text("Device: %.*s", static_cast<int>(deviceStatus.size()), deviceStatus.data());
 		if (!session.GetLastError().empty())
 		{
 			ImGui::SameLine();
-			ImGui::TextColored(ImVec4(1.0f, 0.45f, 0.35f, 1.0f), "%s", session.GetLastError().c_str());
+			ImGui::TextColored(ImVec4(1.0f, 0.55f, 0.45f, 1.0f), "%s", session.GetLastError().c_str());
 		}
 
 		ImGui::End();
@@ -1579,25 +1683,25 @@ namespace Tension::Editor
 		}
 
 		ImGui::Begin("Asset Browser", nullptr, PanelFlags());
-		if (ImGui::Button("Project"))
+		SectionLabel("Project");
+		if (ImGui::Button("Refresh"))
 			RefreshAssets(m_AssetRoot);
 		ImGui::SameLine();
-		if (!session.IsPlaying() && ImGui::Button("Import"))
+		if (!session.IsPlaying() && ImGui::Button("Import Mesh"))
 			OpenPrompt(FilePrompt::ImportMesh, session);
 		ImGui::SameLine();
-		if (!session.IsPlaying() && ImGui::Button("HDR"))
+		if (!session.IsPlaying() && ImGui::Button("Import HDRI"))
 			OpenPrompt(FilePrompt::ImportEnvironment, session);
 		ImGui::SameLine();
-		if (!session.IsPlaying() && ImGui::Button("Sound"))
+		if (!session.IsPlaying() && ImGui::Button("Import Sound"))
 			OpenPrompt(FilePrompt::ImportSound, session);
-		ImGui::SameLine();
-		if (ImGui::Button("Up"))
+		if (ImGui::Button("Up Folder"))
 			RefreshAssets(m_AssetDirectory.parent_path());
 		ImGui::SameLine();
-		ImGui::SetNextItemWidth(160.0f);
-		ImGui::InputTextWithHint("##AssetFilter", "Filter", &m_AssetFilter);
-		ImGui::SameLine();
-		ImGui::TextUnformatted(m_AssetDirectory.string().c_str());
+		ImGui::SetNextItemWidth(220.0f);
+		ImGui::InputTextWithHint("##AssetFilter", "Filter files", &m_AssetFilter);
+		ImGui::Text("Folder: %s", m_AssetDirectory.string().c_str());
+		ImGui::TextUnformatted("Place adds the file to the scene. Assign uses the selected object.");
 		if (!m_AssetMessage.empty())
 			ImGui::TextColored(ImVec4(1.0f, 0.45f, 0.35f, 1.0f), "%s", m_AssetMessage.c_str());
 		if (!m_PendingOpen.empty() && ImGui::Button("Open Anyway"))
@@ -1695,9 +1799,9 @@ namespace Tension::Editor
 	void EditorInterface::DrawConsole()
 	{
 		ImGui::Begin("Console", nullptr, PanelFlags());
+		SectionLabel("Messages");
 		if (m_Console != nullptr && ImGui::Button("Clear"))
 			m_Console->Clear();
-		ImGui::Separator();
 		ImGui::BeginChild("ConsoleLines");
 		if (m_Console != nullptr)
 		{
@@ -1715,8 +1819,9 @@ namespace Tension::Editor
 	{
 		const ImGuiViewport* viewport = ImGui::GetMainViewport();
 		const float status = StatusHeight();
-		ImGui::SetNextWindowPos(viewport->WorkPos);
-		ImGui::SetNextWindowSize(ImVec2(viewport->WorkSize.x, std::max(1.0f, viewport->WorkSize.y - status)));
+		const float toolbar = ToolbarHeight();
+		ImGui::SetNextWindowPos(ImVec2(viewport->WorkPos.x, viewport->WorkPos.y + toolbar));
+		ImGui::SetNextWindowSize(ImVec2(viewport->WorkSize.x, std::max(1.0f, viewport->WorkSize.y - status - toolbar)));
 		ImGui::SetNextWindowViewport(viewport->ID);
 		const ImGuiWindowFlags hostFlags = ImGuiWindowFlags_NoDocking | ImGuiWindowFlags_NoTitleBar |
 										   ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoResize |
@@ -1741,9 +1846,9 @@ namespace Tension::Editor
 			ImGuiID view = 0;
 			ImGuiID assets = 0;
 			ImGuiID console = 0;
-			ImGui::DockBuilderSplitNode(rest, ImGuiDir_Left, 0.18f, &left, &rest);
-			ImGui::DockBuilderSplitNode(rest, ImGuiDir_Right, 0.28f, &right, &center);
-			ImGui::DockBuilderSplitNode(center, ImGuiDir_Down, 0.26f, &bottom, &view);
+			ImGui::DockBuilderSplitNode(rest, ImGuiDir_Left, 0.22f, &left, &rest);
+			ImGui::DockBuilderSplitNode(rest, ImGuiDir_Right, 0.30f, &right, &center);
+			ImGui::DockBuilderSplitNode(center, ImGuiDir_Down, 0.30f, &bottom, &view);
 			ImGui::DockBuilderSplitNode(bottom, ImGuiDir_Left, 0.55f, &assets, &console);
 			ImGui::DockBuilderDockWindow("Hierarchy", left);
 			ImGui::DockBuilderDockWindow("Inspector", right);
@@ -1772,6 +1877,7 @@ namespace Tension::Editor
 
 		BeginFields();
 		DrawMenus(session);
+		DrawToolbar(session);
 		DrawDock(session);
 		DrawHierarchy(session);
 		DrawViewport(session);

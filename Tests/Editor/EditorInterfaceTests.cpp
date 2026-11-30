@@ -499,6 +499,7 @@ TEST_CASE("Editor interface builds the hierarchy, viewport, and inspector")
 	const ImDrawData* data = ImGui::GetDrawData();
 	REQUIRE(data != nullptr);
 	CHECK(data->TotalVtxCount > 0);
+	CHECK(ImGui::FindWindowByName("Toolbar") != nullptr);
 	CHECK(ImGui::FindWindowByName("Hierarchy") != nullptr);
 	CHECK(ImGui::FindWindowByName("Viewport") != nullptr);
 	CHECK(ImGui::FindWindowByName("Inspector") != nullptr);
