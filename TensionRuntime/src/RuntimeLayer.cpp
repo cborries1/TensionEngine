@@ -165,7 +165,7 @@ namespace Tension
 		}
 
 		std::vector<std::uint8_t> pixels(static_cast<std::size_t>(width) * static_cast<std::size_t>(height) * 4);
-		RasterizeSceneBounds(world, pixels.data(), width, height);
+		RasterizeScenePicture(world, pixels.data(), width, height);
 		window->PresentPixels(pixels.data(), width, height);
 	}
 
