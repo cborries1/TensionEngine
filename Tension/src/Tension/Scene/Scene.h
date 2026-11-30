@@ -26,6 +26,15 @@ namespace Tension
 		float Distance = 0.0f;
 	};
 
+	// Environment path is a Radiance HDR relative to the scene asset root.
+	// An empty path uses the renderer's neutral image-based light.
+	// Exposure scales the linear HDR color before ACES tonemapping.
+	struct SceneLighting
+	{
+		std::string Environment;
+		float Exposure = 1.0f;
+	};
+
 	// Entities, components, prefabs, scripts, and the rigid-body simulation.
 	// OnUpdate runs OnCreate for scripts that have not started, OnUpdate for scripts that started
 	// on an earlier update, then OnCreate for entities spawned by that pass, then the physics step.
@@ -130,6 +139,12 @@ namespace Tension
 		void SetGravity(Vector3 gravity);
 		Vector3 GetGravity() const;
 
+		void SetLighting(const SceneLighting& lighting);
+		const SceneLighting& GetLighting() const
+		{
+			return m_Lighting;
+		}
+
 		void OnUpdate(Timestep timestep);
 
 		const std::string& GetLastScriptError() const
@@ -214,6 +229,7 @@ namespace Tension
 		PhysicsWorld m_Physics;
 		float m_PhysicsAccumulator = 0.0f;
 		std::string m_LastScriptError;
+		SceneLighting m_Lighting;
 	};
 
 } // namespace Tension

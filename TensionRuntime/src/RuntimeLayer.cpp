@@ -100,8 +100,8 @@ namespace Tension
 		std::string worldError;
 		const std::filesystem::path root =
 			layer->m_ScenePath.empty() ? std::filesystem::path{} : layer->m_ScenePath.parent_path();
-		const RenderWorld world =
-			BuildSceneFrame(layer->m_Scene, layer->m_Meshes, camera, width, height, root, worldError);
+		const RenderWorld world = BuildSceneFrame(layer->m_Scene, layer->m_Meshes, layer->m_Environments, camera, width,
+												  height, root, worldError);
 		if (!worldError.empty())
 			TN_WARN("{}", worldError);
 
@@ -139,7 +139,8 @@ namespace Tension
 
 		std::string worldError;
 		const std::filesystem::path root = m_ScenePath.empty() ? std::filesystem::path{} : m_ScenePath.parent_path();
-		const RenderWorld world = BuildSceneFrame(m_Scene, m_Meshes, camera, width, height, root, worldError);
+		const RenderWorld world =
+			BuildSceneFrame(m_Scene, m_Meshes, m_Environments, camera, width, height, root, worldError);
 		if (!worldError.empty())
 			TN_WARN("{}", worldError);
 

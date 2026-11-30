@@ -448,9 +448,10 @@ namespace Tension::Editor
 		return action;
 	}
 
-	RenderWorld EditorViewport::BuildRenderWorld(const Scene& scene, MeshLibrary& meshes, std::string& error) const
+	RenderWorld EditorViewport::BuildRenderWorld(const Scene& scene, MeshLibrary& meshes,
+												 EnvironmentLibrary& environments, std::string& error) const
 	{
-		return BuildSceneFrame(scene, meshes, GetViewCamera(), m_Width, m_Height, m_AssetRoot, error);
+		return BuildSceneFrame(scene, meshes, environments, GetViewCamera(), m_Width, m_Height, m_AssetRoot, error);
 	}
 
 } // namespace Tension::Editor

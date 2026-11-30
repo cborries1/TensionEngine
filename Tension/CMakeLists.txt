@@ -38,6 +38,7 @@ add_library(Tension STATIC
 	src/Tension/Renderer/Sampling.cpp
 	src/Tension/Renderer/PbrBrdf.cpp
 	src/Tension/Renderer/ImageBasedLight.cpp
+	src/Tension/Renderer/EnvironmentLibrary.cpp
 	src/Tension/Renderer/Camera.cpp
 	src/Tension/Renderer/ShadowMap.cpp
 	src/Tension/Renderer/Ssao.cpp

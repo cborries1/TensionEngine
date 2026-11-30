@@ -128,15 +128,34 @@ namespace Tension
 
 	} // namespace
 
-	RenderWorld BuildSceneFrame(const Scene& scene, MeshLibrary& meshes, const Camera& camera, std::uint32_t width,
-								std::uint32_t height, const std::filesystem::path& assetRoot, std::string& error)
+	RenderWorld BuildSceneFrame(const Scene& scene, MeshLibrary& meshes, EnvironmentLibrary& environments,
+								const Camera& camera, std::uint32_t width, std::uint32_t height,
+								const std::filesystem::path& assetRoot, std::string& error)
 	{
 		error.clear();
 		RenderWorld world;
 		world.SceneCamera = camera;
 		world.Sun = SceneDirectionalLight(scene);
+		world.Shadows = ShadowSettings{};
+		world.AmbientOcclusion = SsaoSettings{};
+		world.Hdr = HdrPipeline{};
+		world.Hdr.Exposure = scene.GetLighting().Exposure;
 		world.Width = width;
 		world.Height = height;
+
+		if (!scene.GetLighting().Environment.empty())
+		{
+			const std::filesystem::path environment = ResolveAsset(scene.GetLighting().Environment, assetRoot);
+			if (environment.empty())
+				error = "Environment file is missing";
+			else
+			{
+				std::string environmentError;
+				world.Environment = environments.Load(environment, environmentError);
+				if (world.Environment == nullptr && error.empty())
+					error = environmentError.empty() ? "Environment bake failed" : environmentError;
+			}
+		}
 
 		for (const Entity entity : scene.GetEntities())
 		{

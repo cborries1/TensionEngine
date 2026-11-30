@@ -4,6 +4,7 @@
 
 #include "Tension/Core/Timestep.h"
 #include "Tension/Renderer/Bounds.h"
+#include "Tension/Renderer/EnvironmentLibrary.h"
 #include "Tension/Scene/Components.h"
 
 #include <cstdint>
@@ -117,6 +118,11 @@ namespace Tension::Editor
 		bool SetMaterial(MaterialComponent material);
 		bool RemoveMaterial();
 		bool SetGravity(Vector3 gravity);
+		bool SetEnvironment(std::string path);
+		bool SetExposure(float exposure);
+		// Copies a Radiance HDR into the asset root and uses it as the scene environment.
+		// Returns the stored project path, or empty when the import fails.
+		std::string ImportEnvironment(const std::filesystem::path& source);
 
 		// Groups edits until EndCoalesce. A drag is one undo step.
 		void BeginCoalesce();
@@ -195,6 +201,7 @@ namespace Tension::Editor
 		Scene m_Scene;
 		EditorViewport m_Viewport;
 		MeshLibrary m_Meshes;
+		EnvironmentLibrary m_Environments;
 		std::filesystem::path m_AssetRoot;
 		std::filesystem::path m_ScenePath;
 		std::string m_PlaySnapshot;

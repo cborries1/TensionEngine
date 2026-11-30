@@ -1092,7 +1092,7 @@ namespace Tension::Editor
 
 	bool EditorSession::AssignAsset(const std::filesystem::path& path)
 	{
-		if (!RequireEdit() || !RequireSelection())
+		if (!RequireEdit())
 			return false;
 
 		const std::filesystem::path resolved = ResolveAsset(path);
@@ -1101,10 +1101,20 @@ namespace Tension::Editor
 
 		const std::string extension = resolved.extension().string();
 		if (extension == ".gltf" || extension == ".glb")
+		{
+			if (!RequireSelection())
+				return false;
 			return SetMesh(AssetReference(resolved));
+		}
 		if (extension == ".lua")
+		{
+			if (!RequireSelection())
+				return false;
 			return SetScriptFile(resolved);
-		return Fail("Asset is not a mesh or a script");
+		}
+		if (extension == ".hdr" || extension == ".HDR")
+			return SetEnvironment(AssetReference(resolved));
+		return Fail("Asset is not a mesh, a script, or an environment");
 	}
 
 	std::string EditorSession::ImportMesh(const std::filesystem::path& source)
@@ -1486,6 +1496,103 @@ namespace Tension::Editor
 		return CommitEdit(before);
 	}
 
+	bool EditorSession::SetEnvironment(std::string path)
+	{
+		if (!RequireEdit())
+			return false;
+
+		SceneLighting lighting = m_Scene.GetLighting();
+		if (path.empty())
+		{
+			const std::optional<EditorSnapshot> before = TakeUndoSnapshot();
+			lighting.Environment.clear();
+			m_Scene.SetLighting(lighting);
+			return CommitEdit(before);
+		}
+
+		const std::filesystem::path resolved = ResolveAsset(path);
+		if (resolved.empty())
+			return Fail("Environment file is missing");
+
+		std::string bakeError;
+		if (m_Environments.Load(resolved, bakeError) == nullptr)
+			return Fail(bakeError.empty() ? "Environment bake failed" : bakeError);
+
+		const std::optional<EditorSnapshot> before = TakeUndoSnapshot();
+		lighting.Environment = AssetReference(resolved);
+		m_Scene.SetLighting(lighting);
+		return CommitEdit(before);
+	}
+
+	bool EditorSession::SetExposure(float exposure)
+	{
+		if (!RequireEdit())
+			return false;
+		if (!std::isfinite(exposure) || exposure < 0.0f)
+			return Fail("Exposure must be zero or positive");
+
+		const std::optional<EditorSnapshot> before = TakeUndoSnapshot();
+		SceneLighting lighting = m_Scene.GetLighting();
+		lighting.Exposure = exposure;
+		m_Scene.SetLighting(lighting);
+		return CommitEdit(before);
+	}
+
+	std::string EditorSession::ImportEnvironment(const std::filesystem::path& source)
+	{
+		if (m_Playing)
+		{
+			Fail("The editor is in play");
+			return {};
+		}
+
+		std::error_code errorCode;
+		if (!std::filesystem::is_regular_file(source, errorCode))
+		{
+			Fail("Environment file is missing");
+			return {};
+		}
+
+		const std::string extension = source.extension().string();
+		if (extension != ".hdr" && extension != ".HDR")
+		{
+			Fail("Import expects a Radiance HDR file");
+			return {};
+		}
+
+		std::filesystem::path destination = m_AssetRoot / source.filename();
+		if (std::filesystem::exists(destination, errorCode))
+		{
+			std::error_code same;
+			if (!std::filesystem::equivalent(source, destination, same))
+			{
+				const std::string stem = source.stem().string();
+				const std::string suffix = source.extension().string();
+				for (int index = 2; index < 1000; ++index)
+				{
+					const std::filesystem::path candidate = m_AssetRoot / (stem + " " + std::to_string(index) + suffix);
+					if (!std::filesystem::exists(candidate, errorCode))
+					{
+						destination = candidate;
+						break;
+					}
+				}
+			}
+		}
+
+		std::string copyError;
+		if (!CopyFileTo(source, destination, copyError))
+		{
+			Fail(copyError.empty() ? "Environment file could not be copied" : copyError);
+			return {};
+		}
+
+		const std::string stored = AssetReference(destination);
+		if (!SetEnvironment(stored))
+			return {};
+		return stored;
+	}
+
 	bool EditorSession::Save(const std::filesystem::path& path)
 	{
 		if (!RequireEdit())
@@ -1618,7 +1725,7 @@ namespace Tension::Editor
 	RenderWorld EditorSession::BuildRenderWorld(std::string& error)
 	{
 		SyncPlayCamera();
-		RenderWorld world = m_Viewport.BuildRenderWorld(m_Scene, m_Meshes, error);
+		RenderWorld world = m_Viewport.BuildRenderWorld(m_Scene, m_Meshes, m_Environments, error);
 		world.Sun = SceneDirectionalLight(m_Scene);
 		world.SceneCamera = m_Viewport.GetViewCamera();
 		return world;

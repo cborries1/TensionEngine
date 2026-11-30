@@ -94,9 +94,10 @@ TEST_CASE("A scene frame draws the primitive in front of the camera")
 	scene.AddComponent(box, primitive);
 
 	Tension::MeshLibrary meshes;
+	Tension::EnvironmentLibrary environments;
 	std::string error;
 	const Tension::Camera camera = Tension::DefaultSceneCamera(80.0f / 60.0f);
-	const Tension::RenderWorld world = Tension::BuildSceneFrame(scene, meshes, camera, 80, 60, {}, error);
+	const Tension::RenderWorld world = Tension::BuildSceneFrame(scene, meshes, environments, camera, 80, 60, {}, error);
 	CHECK(error.empty());
 	REQUIRE(world.Instances.size() == 1);
 	CHECK(world.SceneCamera.Position().z == doctest::Approx(6.0f));

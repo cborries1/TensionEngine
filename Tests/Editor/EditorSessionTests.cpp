@@ -12,6 +12,8 @@
 #include "Tension/Scene/SceneDocument.h"
 #include "TensionTestPaths.h"
 
+#include <algorithm>
+#include <cmath>
 #include <cstdint>
 #include <filesystem>
 #include <fstream>
@@ -51,6 +53,21 @@ namespace
 			"buffers":[{"uri":"triangle.bin","byteLength":42}]
 		})";
 		return directory / "triangle.gltf";
+	}
+
+	void WriteRadiance(const std::filesystem::path& path, float red, float green, float blue)
+	{
+		const char header[] = "#?RADIANCE\nFORMAT=32-bit_rle_rgbe\n\n-Y 1 +X 1\n";
+		std::vector<std::uint8_t> bytes(header, header + sizeof(header) - 1);
+		const float maxChannel = std::max(red, std::max(green, blue));
+		int exponent = 0;
+		const float scale = maxChannel > 0.0f ? std::frexp(maxChannel, &exponent) * 256.0f / maxChannel : 0.0f;
+		bytes.push_back(static_cast<std::uint8_t>(red * scale));
+		bytes.push_back(static_cast<std::uint8_t>(green * scale));
+		bytes.push_back(static_cast<std::uint8_t>(blue * scale));
+		bytes.push_back(static_cast<std::uint8_t>(maxChannel > 0.0f ? exponent + 128 : 0));
+		std::ofstream file(path, std::ios::binary);
+		file.write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
 	}
 
 	bool FileContains(const std::filesystem::path& path, std::string_view needle)
@@ -701,6 +718,79 @@ TEST_CASE("Importing a glTF copies the mesh and its buffer")
 	const Tension::RenderWorld world = session.BuildRenderWorld(error);
 	CHECK(error.empty());
 	CHECK(world.Instances.size() == 1);
+}
+
+TEST_CASE("Editor viewport frame carries image-based light, soft shadows, SSAO, and tonemapping")
+{
+	const std::filesystem::path directory = std::filesystem::temp_directory_path() / "tension-editor-lighting";
+	std::filesystem::remove_all(directory);
+	std::filesystem::create_directories(directory);
+	WriteRadiance(directory / "studio.hdr", 0.2f, 0.8f, 0.4f);
+
+	Tension::Editor::EditorSession session;
+	session.SetAssetRoot(directory);
+	std::string error;
+	const Tension::RenderWorld neutral = session.BuildRenderWorld(error);
+	CHECK(error.empty());
+	CHECK(neutral.Environment == nullptr);
+	CHECK(neutral.Shadows.TapCount > 1);
+	CHECK(neutral.Shadows.LightSize > 0.0f);
+	CHECK(neutral.Shadows.MaxSoftnessTexels > 1.0f);
+	CHECK(neutral.AmbientOcclusion.SampleCount > 1);
+	CHECK(neutral.AmbientOcclusion.Radius > 0.0f);
+	CHECK(neutral.Hdr.Operator == Tension::TonemapOperator::Aces);
+	CHECK(neutral.Hdr.Exposure == doctest::Approx(1.0f));
+
+	CHECK(session.SetEnvironment("studio.hdr"));
+	CHECK(session.SetExposure(2.5f));
+	REQUIRE(session.CreateShape(Tension::PrimitiveShape::Cube));
+	const Tension::RenderWorld lit = session.BuildRenderWorld(error);
+	CHECK(error.empty());
+	REQUIRE(lit.Environment != nullptr);
+	CHECK(lit.Environment->IsValid());
+	const Tension::Vector3 irradiance = lit.Environment->SampleIrradiance(Tension::Vector3(0.2f, 0.9f, -0.3f));
+	CHECK(irradiance.x == doctest::Approx(0.2f).epsilon(0.05));
+	CHECK(irradiance.y == doctest::Approx(0.8f).epsilon(0.05));
+	CHECK(irradiance.z == doctest::Approx(0.4f).epsilon(0.05));
+	CHECK(lit.Hdr.Exposure == doctest::Approx(2.5f));
+	CHECK(lit.Environment->Specular().size() > 1);
+
+	const Tension::RenderWorld again = session.BuildRenderWorld(error);
+	CHECK(again.Environment == lit.Environment);
+
+	const std::unique_ptr<Tension::GraphicsDevice> device =
+		Tension::GraphicsDevice::Create(Tension::GraphicsApi::Vulkan);
+	REQUIRE(device != nullptr);
+	CHECK_FALSE(device->IsAcquired());
+	Tension::Renderer renderer(*device);
+	const Tension::RenderSubmission submission = renderer.Draw(lit);
+	CHECK(submission.Gpu == Tension::GpuSubmitStatus::NotAcquired);
+	REQUIRE(submission.Frame.has_value());
+	CHECK(submission.Frame->UsingNeutralEnvironment == false);
+	CHECK(submission.Frame->Environment == lit.Environment);
+	CHECK(submission.Frame->Shadows.LightSize == doctest::Approx(lit.Shadows.LightSize));
+	CHECK(submission.Frame->ShadowPcfOffsets.size() == static_cast<std::size_t>(lit.Shadows.TapCount));
+	CHECK(submission.Frame->AmbientOcclusion.Radius == doctest::Approx(lit.AmbientOcclusion.Radius));
+	CHECK(submission.Frame->SsaoSamples.size() == static_cast<std::size_t>(lit.AmbientOcclusion.SampleCount));
+	CHECK(submission.Frame->Hdr.Operator == Tension::TonemapOperator::Aces);
+	CHECK(submission.Frame->Hdr.Exposure == doctest::Approx(2.5f));
+
+	const std::filesystem::path scenePath = directory / "lit.tscene";
+	CHECK(session.Save(scenePath));
+	Tension::Editor::EditorSession loaded;
+	CHECK(loaded.Load(scenePath));
+	CHECK(loaded.GetScene().GetLighting().Environment == "studio.hdr");
+	CHECK(loaded.GetScene().GetLighting().Exposure == doctest::Approx(2.5f));
+
+	CHECK(session.Undo());
+	CHECK_FALSE(session.GetScene().FindEntity("Cube"));
+	CHECK(session.GetScene().GetLighting().Exposure == doctest::Approx(2.5f));
+	CHECK(session.Undo());
+	CHECK(session.GetScene().GetLighting().Exposure == doctest::Approx(1.0f));
+	CHECK(session.GetScene().GetLighting().Environment == "studio.hdr");
+	CHECK(session.Undo());
+	CHECK(session.GetScene().GetLighting().Environment.empty());
+	CHECK_FALSE(session.SetEnvironment("missing.hdr"));
 }
 
 TEST_CASE("Editor console records a device error")

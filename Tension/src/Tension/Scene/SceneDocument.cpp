@@ -53,6 +53,8 @@ namespace Tension
 		{
 			bool HasGravity = false;
 			Vector3 Gravity{0.0f, -9.81f, 0.0f};
+			std::string Environment;
+			float Exposure = 1.0f;
 			std::vector<ParsedEntity> Entities;
 		};
 
@@ -556,9 +558,32 @@ namespace Tension
 					continue;
 				}
 
+				if (tokens[0] == "environment")
+				{
+					if (tokens.size() != 2)
+					{
+						error = "environment expects a path";
+						return false;
+					}
+					parsed.Environment = tokens[1];
+					continue;
+				}
+
+				if (tokens[0] == "exposure")
+				{
+					float exposure = 0.0f;
+					if (tokens.size() != 2 || !ParseFloat(tokens[1], exposure) || exposure < 0.0f)
+					{
+						error = "Exposure must be zero or positive";
+						return false;
+					}
+					parsed.Exposure = exposure;
+					continue;
+				}
+
 				if (tokens[0] != "entity")
 				{
-					error = "Expected entity or gravity";
+					error = "Expected entity, gravity, environment, or exposure";
 					return false;
 				}
 				if (tokens.size() != 1)
@@ -643,6 +668,10 @@ namespace Tension
 			}
 
 			scene.SetGravity(parsed.Gravity);
+			SceneLighting lighting;
+			lighting.Environment = parsed.Environment;
+			lighting.Exposure = parsed.Exposure;
+			scene.SetLighting(lighting);
 			std::vector<Entity> created;
 			created.reserve(parsed.Entities.size());
 			for (const ParsedEntity& parsedEntity : parsed.Entities)
@@ -735,11 +764,27 @@ namespace Tension
 			return result;
 		}
 
+		const SceneLighting& lighting = scene.GetLighting();
+		if (!std::isfinite(lighting.Exposure) || lighting.Exposure < 0.0f)
+		{
+			result.Error = "Exposure must be zero or positive";
+			return result;
+		}
+
 		std::string body;
 		body += "tension-scene 1\n";
 		body += "gravity ";
 		body += FormatVector(scene.GetGravity());
 		body += "\n";
+		body += "exposure ";
+		body += FormatFloat(lighting.Exposure);
+		body += "\n";
+		if (!lighting.Environment.empty())
+		{
+			body += "environment ";
+			body += Quote(lighting.Environment);
+			body += "\n";
+		}
 
 		const std::vector<Entity> entities = scene.GetEntities();
 		for (const Entity entity : entities)

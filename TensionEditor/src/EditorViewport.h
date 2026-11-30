@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Tension/Renderer/Camera.h"
+#include "Tension/Renderer/EnvironmentLibrary.h"
 #include "Tension/Renderer/MeshGizmo.h"
 #include "Tension/Renderer/MeshLibrary.h"
 #include "Tension/Renderer/RenderWorld.h"
@@ -107,7 +108,8 @@ namespace Tension::Editor
 		// allowEdit is false while the session is playing. Camera navigation and selection still run.
 		ViewportAction ApplyPointer(Scene& scene, MeshLibrary& meshes, const ViewportPointer& pointer, bool allowEdit);
 
-		RenderWorld BuildRenderWorld(const Scene& scene, MeshLibrary& meshes, std::string& error) const;
+		RenderWorld BuildRenderWorld(const Scene& scene, MeshLibrary& meshes, EnvironmentLibrary& environments,
+									 std::string& error) const;
 
 	private:
 		enum class ViewportDrag
