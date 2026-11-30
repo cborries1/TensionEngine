@@ -395,6 +395,124 @@ TEST_CASE("Editor rotation and scale keep children and undo together")
 		  doctest::Approx(2.0f).epsilon(1.0e-3));
 }
 
+TEST_CASE("Viewport selection hits the shape, not the placeholder")
+{
+	Tension::Editor::EditorSession session;
+	const Tension::Entity floor = session.CreateShape(Tension::PrimitiveShape::Plane);
+	const Tension::Entity box = session.CreateShape(Tension::PrimitiveShape::Cube);
+	REQUIRE(floor);
+	REQUIRE(box);
+	session.SetViewportSize(320, 240);
+	session.GetViewport().ClearSelection();
+
+	float x = 0.0f;
+	float y = 0.0f;
+	REQUIRE(session.GetViewport().GetCamera().WorldToScreen(Tension::Vector3(0.4f, 0.4f, 0.5f), 320.0f, 240.0f, x, y));
+	Tension::Editor::ViewportPointer press;
+	press.X = x;
+	press.Y = y;
+	press.LeftDown = true;
+	press.LeftPressed = true;
+	const Tension::Editor::ViewportAction picked = session.ApplyViewportPointer(press);
+	CHECK(picked.SelectionChanged);
+	CHECK(session.GetSelection() == box);
+
+	session.ApplyViewportPointer({});
+	const float length = session.GetViewport().GizmoLength(session.GetScene());
+	const Tension::Vector3 axisPoint(0.0f, length * 0.75f, 0.0f);
+	const Tension::Vector3 draggedPoint(0.0f, length * 0.75f + 2.0f, 0.0f);
+	REQUIRE(session.GetViewport().GetCamera().WorldToScreen(axisPoint, 320.0f, 240.0f, x, y));
+	press.X = x;
+	press.Y = y;
+	session.ApplyViewportPointer(press);
+	Tension::Editor::ViewportPointer drag = press;
+	drag.LeftPressed = false;
+	REQUIRE(session.GetViewport().GetCamera().WorldToScreen(draggedPoint, 320.0f, 240.0f, x, y));
+	drag.X = x;
+	drag.Y = y;
+	CHECK(session.ApplyViewportPointer(drag).TransformChanged);
+	CHECK(session.GetScene().GetTranslation(box).y == doctest::Approx(2.0f).epsilon(0.15));
+}
+
+TEST_CASE("Shape size keeps the matching collider")
+{
+	Tension::Editor::EditorSession session;
+	const Tension::Entity box = session.CreateShape(Tension::PrimitiveShape::Cube);
+	REQUIRE(box);
+	CHECK(session.SetFriction(0.2f));
+	Tension::PrimitiveComponent primitive;
+	primitive.Shape = Tension::PrimitiveShape::Cube;
+	primitive.Size = {2.0f, 4.0f, 6.0f};
+	CHECK(session.SetPrimitive(primitive));
+	const Tension::BoxColliderComponent* collider =
+		session.GetScene().TryGetComponent<Tension::BoxColliderComponent>(box);
+	REQUIRE(collider != nullptr);
+	CHECK(collider->HalfExtents.x == doctest::Approx(1.0f));
+	CHECK(collider->HalfExtents.y == doctest::Approx(2.0f));
+	CHECK(collider->HalfExtents.z == doctest::Approx(3.0f));
+	CHECK(collider->Friction == doctest::Approx(0.2f));
+
+	CHECK(session.RemoveColliders());
+	primitive.Size = {3.0f, 3.0f, 3.0f};
+	CHECK(session.SetPrimitive(primitive));
+	CHECK_FALSE(session.GetScene().HasComponent<Tension::BoxColliderComponent>(box));
+
+	const Tension::Entity sphere = session.CreateShape(Tension::PrimitiveShape::Sphere);
+	REQUIRE(sphere);
+	primitive.Shape = Tension::PrimitiveShape::Sphere;
+	primitive.Size = {3.0f, 1.0f, 1.0f};
+	CHECK(session.SetPrimitive(primitive));
+	const Tension::SphereColliderComponent* round =
+		session.GetScene().TryGetComponent<Tension::SphereColliderComponent>(sphere);
+	REQUIRE(round != nullptr);
+	CHECK(round->Radius == doctest::Approx(1.5f));
+}
+
+TEST_CASE("A shaped scene can be edited, saved, and played")
+{
+	Tension::Editor::EditorSession session;
+	REQUIRE(session.CreateShape(Tension::PrimitiveShape::Plane));
+	const Tension::Entity box = session.CreateShape(Tension::PrimitiveShape::Cube);
+	REQUIRE(box);
+	CHECK(session.SetTranslation({0.0f, 3.0f, 0.0f}));
+	CHECK(session.Undo());
+	CHECK(session.GetScene().GetTranslation(session.GetScene().FindEntity("Cube")).y == doctest::Approx(0.0f));
+	CHECK(session.Redo());
+	const Tension::Entity raised = session.GetScene().FindEntity("Cube");
+	REQUIRE(raised);
+	CHECK(session.GetScene().GetTranslation(raised).y == doctest::Approx(3.0f));
+	CHECK(session.Select(raised));
+	CHECK(session.AddRigidBody(Tension::BodyType::Dynamic));
+
+	const std::filesystem::path path =
+		std::filesystem::temp_directory_path() / "tension-playable-scene" / "drop.tscene";
+	std::filesystem::create_directories(path.parent_path());
+	CHECK(session.Save(path));
+
+	Tension::Editor::EditorSession loaded;
+	CHECK(loaded.Load(path));
+	const Tension::Entity drop = loaded.GetScene().FindEntity("Cube");
+	const Tension::Entity floor = loaded.GetScene().FindEntity("Plane");
+	REQUIRE(drop);
+	REQUIRE(floor);
+	const Tension::RigidBodyComponent* body = loaded.GetScene().TryGetComponent<Tension::RigidBodyComponent>(drop);
+	REQUIRE(body != nullptr);
+	CHECK(body->Type == Tension::BodyType::Dynamic);
+	CHECK(loaded.GetScene().GetTranslation(drop).y == doctest::Approx(3.0f));
+
+	CHECK(loaded.EnterPlay());
+	bool played = true;
+	for (int step = 0; step < 180; ++step)
+		played = loaded.StepPlay(1.0f / 60.0f) && played;
+	CHECK(played);
+	const float rested = loaded.GetScene().GetTranslation(drop).y;
+	CHECK(rested < 2.0f);
+	CHECK(rested > 0.3f);
+	CHECK(rested < 1.4f);
+	CHECK(loaded.StopPlay());
+	CHECK(loaded.GetScene().GetTranslation(loaded.GetScene().FindEntity("Cube")).y == doctest::Approx(3.0f));
+}
+
 TEST_CASE("Editor console records a device error")
 {
 	Tension::Editor::EditorConsole console;

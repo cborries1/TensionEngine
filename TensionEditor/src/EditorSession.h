@@ -166,6 +166,10 @@ namespace Tension::Editor
 		void PushUndo(EditorSnapshot snapshot);
 		void RememberSaved();
 		bool MatchesSaved() const;
+		// Resizes the collider that matches the shape. A new shape adds that collider.
+		// Changing the shape replaces the previous shape collider and keeps its friction, restitution, and trigger.
+		// A collider the user removed is left removed.
+		void MatchShapeCollider(Entity entity, const PrimitiveComponent& primitive, bool create);
 		std::string UniqueTag(std::string base) const;
 		std::string AvailableTag(std::string base) const;
 		std::string AssetReference(const std::filesystem::path& resolved) const;

@@ -235,30 +235,7 @@ namespace Tension::Editor
 			if (scene.IsPrefab(entity))
 				continue;
 
-			const TransformComponent* transform = scene.TryGetComponent<TransformComponent>(entity);
-			if (transform == nullptr)
-				continue;
-
-			Bounds bounds;
-			const MeshComponent* meshComponent = scene.TryGetComponent<MeshComponent>(entity);
-			if (meshComponent != nullptr && !meshComponent->AssetPath.empty())
-			{
-				const std::filesystem::path resolved = Resolve(meshComponent->AssetPath);
-				if (!resolved.empty())
-				{
-					std::string importError;
-					const MaterialComponent* material = scene.TryGetComponent<MaterialComponent>(entity);
-					const Mesh* geometry = material != nullptr
-											   ? meshes.LoadWithMaterial(resolved, *material, importError)
-											   : meshes.Load(resolved, importError);
-					if (geometry != nullptr)
-						bounds = geometry->ComputeBounds(transform->GetMatrix());
-				}
-			}
-
-			if (!bounds.Valid)
-				bounds = PlaceholderBounds(*transform);
-
+			const Bounds bounds = WorldBounds(scene, meshes, entity);
 			float distance = 0.0f;
 			if (!RayBounds(ray.Origin, direction, bounds, distance) || distance >= bestDistance)
 				continue;
