@@ -6,6 +6,7 @@
 #include "Tension/Renderer/RenderWorld.h"
 #include "Tension/Scene/Scene.h"
 
+#include <cstddef>
 #include <cstdint>
 
 namespace Tension::Editor
@@ -19,6 +20,10 @@ namespace Tension::Editor
 		static constexpr std::uint8_t ClearR = 32;
 		static constexpr std::uint8_t ClearG = 34;
 		static constexpr std::uint8_t ClearB = 40;
+
+		// Imported meshes above this triangle count are drawn as their bounds.
+		// The grid, selection, and gizmo stay in the picture so the view remains usable.
+		static constexpr std::size_t TriangleBudget = 2048;
 
 		static void Draw(const EditorViewport& viewport, const Scene& scene, const RenderWorld& world,
 						 std::uint8_t* rgba, std::uint32_t width, std::uint32_t height,

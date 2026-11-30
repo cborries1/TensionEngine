@@ -44,6 +44,7 @@ namespace Tension::Editor
 
 	// The editor view of a scene. It keeps the camera, the selection, and the active gizmo tool.
 	// Rays are in world space. Gizmo axes are world axes, and their length scales with camera distance.
+	// Translate, rotate, and scale keep descendants attached to the selection.
 	class EditorViewport
 	{
 	public:
@@ -69,6 +70,11 @@ namespace Tension::Editor
 		const Camera& GetCamera() const
 		{
 			return m_Camera;
+		}
+
+		Vector3 GetPivot() const
+		{
+			return m_Pivot;
 		}
 
 		void Select(Entity entity);

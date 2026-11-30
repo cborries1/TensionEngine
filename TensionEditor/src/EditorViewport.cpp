@@ -332,7 +332,7 @@ namespace Tension::Editor
 		{
 			const Quaternion rotation =
 				MeshGizmo::Rotate(m_GrabRotation, m_GrabAxis, m_GrabTranslation, m_GrabRay, ray);
-			scene.SetRotationEuler(m_Selection, glm::eulerAngles(rotation));
+			scene.RotateWithChildren(m_Selection, rotation);
 			const TransformComponent* transform = scene.TryGetComponent<TransformComponent>(m_Selection);
 			const Quaternion written = transform != nullptr ? transform->Rotation : rotation;
 			return std::abs(glm::dot(written, m_GrabRotation)) < 0.999999f;
@@ -342,7 +342,7 @@ namespace Tension::Editor
 		{
 			const Vector3 scale =
 				MeshGizmo::Scale(m_GrabScale, m_GrabRotation, m_GrabAxis, m_GrabTranslation, m_GrabRay, ray);
-			scene.SetScale(m_Selection, scale);
+			scene.ScaleWithChildren(m_Selection, scale);
 			return !NearlyEqual(scale, m_GrabScale);
 		}
 

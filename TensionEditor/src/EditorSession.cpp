@@ -6,7 +6,9 @@
 #include "Tension/Scene/SceneDocument.h"
 
 #include <cmath>
+#include <fstream>
 #include <optional>
+#include <sstream>
 
 namespace Tension::Editor
 {
@@ -22,6 +24,27 @@ namespace Tension::Editor
 		bool Finite(Vector3 value)
 		{
 			return std::isfinite(value.x) && std::isfinite(value.y) && std::isfinite(value.z);
+		}
+
+		bool ReadText(const std::filesystem::path& path, std::string& text, std::string& error)
+		{
+			std::ifstream file(path, std::ios::binary);
+			if (!file)
+			{
+				error = "File could not be opened";
+				return false;
+			}
+
+			std::ostringstream buffer;
+			buffer << file.rdbuf();
+			if (!buffer)
+			{
+				error = "File could not be read";
+				return false;
+			}
+
+			text = buffer.str();
+			return true;
 		}
 
 	} // namespace
@@ -268,6 +291,37 @@ namespace Tension::Editor
 		}
 
 		return first;
+	}
+
+	std::string EditorSession::AvailableTag(std::string base) const
+	{
+		if (base.empty())
+			base = "Entity";
+		if (!m_Scene.FindEntity(base))
+			return base;
+
+		for (int index = 2; index < 1000; ++index)
+		{
+			const std::string candidate = base + " " + std::to_string(index);
+			if (!m_Scene.FindEntity(candidate))
+				return candidate;
+		}
+
+		return base + " " + std::to_string(m_Scene.GetEntityCount() + 1);
+	}
+
+	std::string EditorSession::AssetReference(const std::filesystem::path& resolved) const
+	{
+		if (!m_AssetRoot.empty())
+		{
+			std::error_code error;
+			const std::filesystem::path relative = std::filesystem::relative(resolved, m_AssetRoot, error);
+			const std::string text = relative.generic_string();
+			if (!error && !text.empty() && text != "." && text.find("..") == std::string::npos)
+				return text;
+		}
+
+		return resolved.generic_string();
 	}
 
 	std::string EditorSession::UniquePrefabName(std::string base) const
@@ -620,7 +674,7 @@ namespace Tension::Editor
 		if (!Finite(eulerRadians))
 			return Fail("Rotation is not finite");
 		const std::optional<EditorSnapshot> before = TakeUndoSnapshot();
-		m_Scene.SetRotationEuler(m_Viewport.GetSelection(), eulerRadians);
+		m_Scene.RotateWithChildren(m_Viewport.GetSelection(), Quaternion(eulerRadians));
 		return CommitEdit(before);
 	}
 
@@ -631,7 +685,7 @@ namespace Tension::Editor
 		if (!Finite(scale))
 			return Fail("Scale is not finite");
 		const std::optional<EditorSnapshot> before = TakeUndoSnapshot();
-		m_Scene.SetScale(m_Viewport.GetSelection(), scale);
+		m_Scene.ScaleWithChildren(m_Viewport.GetSelection(), scale);
 		return CommitEdit(before);
 	}
 
@@ -878,6 +932,106 @@ namespace Tension::Editor
 		if (ScriptComponent* script = m_Scene.TryGetComponent<ScriptComponent>(entity))
 			script->Name = std::move(name);
 		return CommitEdit(before);
+	}
+
+	bool EditorSession::SetScriptFile(const std::filesystem::path& path)
+	{
+		if (!RequireEdit() || !RequireSelection())
+			return false;
+
+		const std::filesystem::path resolved = ResolveAsset(path);
+		if (resolved.empty())
+			return Fail("Script file is missing");
+
+		std::string source;
+		std::string error;
+		if (!ReadText(resolved, source, error))
+			return Fail(std::move(error));
+		if (source.empty())
+			return Fail("Script file is empty");
+
+		const Entity entity = m_Viewport.GetSelection();
+		const std::optional<EditorSnapshot> before = TakeUndoSnapshot();
+		m_Scene.SetScript(entity, std::move(source));
+		if (ScriptComponent* script = m_Scene.TryGetComponent<ScriptComponent>(entity))
+			script->Name = resolved.stem().string();
+		return CommitEdit(before);
+	}
+
+	Entity EditorSession::PlaceMesh(const std::filesystem::path& path)
+	{
+		if (!RequireEdit())
+			return {};
+
+		const std::filesystem::path resolved = ResolveAsset(path);
+		if (resolved.empty())
+		{
+			Fail("Mesh file is missing");
+			return {};
+		}
+
+		std::string importError;
+		if (m_Meshes.Load(resolved, importError) == nullptr)
+		{
+			Fail(importError.empty() ? "Mesh import failed" : importError);
+			return {};
+		}
+
+		const std::optional<EditorSnapshot> before = TakeUndoSnapshot();
+		const Entity entity = m_Scene.CreateEntity(AvailableTag(resolved.stem().string()));
+		if (!entity)
+		{
+			Fail(m_Scene.GetLastScriptError().empty() ? "Entity was not created" : m_Scene.GetLastScriptError());
+			return {};
+		}
+
+		m_Scene.SetTranslation(entity, m_Viewport.GetPivot());
+		MeshComponent mesh;
+		mesh.AssetPath = AssetReference(resolved);
+		m_Scene.AddComponent(entity, std::move(mesh));
+		m_Viewport.Select(entity);
+		return CommitEdit(before) ? entity : Entity{};
+	}
+
+	Entity EditorSession::PlaceScript(const std::filesystem::path& path)
+	{
+		if (!RequireEdit())
+			return {};
+
+		const std::filesystem::path resolved = ResolveAsset(path);
+		if (resolved.empty())
+		{
+			Fail("Script file is missing");
+			return {};
+		}
+
+		std::string source;
+		std::string error;
+		if (!ReadText(resolved, source, error))
+		{
+			Fail(std::move(error));
+			return {};
+		}
+		if (source.empty())
+		{
+			Fail("Script file is empty");
+			return {};
+		}
+
+		const std::optional<EditorSnapshot> before = TakeUndoSnapshot();
+		const Entity entity = m_Scene.CreateEntity(AvailableTag(resolved.stem().string()));
+		if (!entity)
+		{
+			Fail(m_Scene.GetLastScriptError().empty() ? "Entity was not created" : m_Scene.GetLastScriptError());
+			return {};
+		}
+
+		m_Scene.SetTranslation(entity, m_Viewport.GetPivot());
+		m_Scene.SetScript(entity, std::move(source));
+		if (ScriptComponent* script = m_Scene.TryGetComponent<ScriptComponent>(entity))
+			script->Name = resolved.stem().string();
+		m_Viewport.Select(entity);
+		return CommitEdit(before) ? entity : Entity{};
 	}
 
 	bool EditorSession::SetScriptName(std::string name)

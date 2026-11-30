@@ -68,12 +68,16 @@ namespace Tension
 
 		// Parent links are authoring structure. An invalid parent means the entity is a root.
 		// SetParent rejects a missing entity and a cycle. Destroying an entity destroys its children.
-		// MoveWithChildren writes a world translation and applies the same delta to descendants.
-		// SetTranslation does not move children, so a physics write stays on that body.
+		// MoveWithChildren, RotateWithChildren, and ScaleWithChildren keep descendants attached.
+		// Scale uses the ratio of the new scale to the previous scale in the entity's local axes.
+		// An axis whose previous scale is zero does not move descendants on that axis.
+		// SetTranslation, SetRotationEuler, and SetScale write one entity, so a physics step stays on that body.
 		bool SetParent(Entity child, Entity parent);
 		Entity GetParent(Entity entity) const;
 		std::vector<Entity> GetChildren(Entity entity) const;
 		void MoveWithChildren(Entity entity, Vector3 translation);
+		void RotateWithChildren(Entity entity, Quaternion rotation);
+		void ScaleWithChildren(Entity entity, Vector3 scale);
 
 		// A prefab stays in the scene so its components can be edited, and it is not simulated.
 		Entity CreatePrefab(std::string name);
@@ -184,6 +188,7 @@ namespace Tension
 
 		EntityRecord* GetRecord(Entity entity);
 		const EntityRecord* GetRecord(Entity entity) const;
+		std::vector<Entity> CollectDescendants(Entity entity) const;
 
 		template <typename T> TypedStore<T>& Pool();
 		template <typename T> const TypedStore<T>* FindPool() const;

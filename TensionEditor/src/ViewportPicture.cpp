@@ -189,12 +189,49 @@ namespace Tension::Editor
 								  corners[face[2]], light, color);
 		}
 
+		std::size_t CountTriangles(const Mesh& mesh)
+		{
+			std::size_t count = 0;
+			for (const MeshPrimitive& primitive : mesh.Primitives)
+				count += primitive.Indices.size() / 3;
+			return count;
+		}
+
+		void DrawBoundsBox(const Camera& camera, const Bounds& bounds, std::uint8_t* rgba, std::vector<float>& depth,
+						   std::uint32_t width, std::uint32_t height, Vector3 light, Vector4 baseColor)
+		{
+			if (!bounds.Valid)
+				return;
+
+			const Vector3 minimum = bounds.Min;
+			const Vector3 maximum = bounds.Max;
+			const Vector3 corners[8] = {
+				{minimum.x, minimum.y, minimum.z}, {maximum.x, minimum.y, minimum.z}, {maximum.x, maximum.y, minimum.z},
+				{minimum.x, maximum.y, minimum.z}, {minimum.x, minimum.y, maximum.z}, {maximum.x, minimum.y, maximum.z},
+				{maximum.x, maximum.y, maximum.z}, {minimum.x, maximum.y, maximum.z},
+			};
+			const int faces[12][3] = {{0, 1, 3}, {0, 3, 2}, {4, 6, 7}, {4, 7, 5}, {0, 2, 6}, {0, 6, 4},
+									  {1, 5, 7}, {1, 7, 3}, {0, 4, 5}, {0, 5, 1}, {2, 3, 7}, {2, 7, 6}};
+			for (const auto& face : faces)
+				DrawWorldTriangle(camera, rgba, depth, width, height, corners[face[0]], corners[face[1]],
+								  corners[face[2]], light, baseColor);
+		}
+
 		void DrawMesh(const Camera& camera, const Mesh& mesh, const Mat4& transform, std::uint8_t* rgba,
 					  std::vector<float>& depth, std::uint32_t width, std::uint32_t height, Vector3 light)
 		{
+			Vector4 baseColor(0.7f, 0.7f, 0.72f, 1.0f);
+			if (!mesh.Primitives.empty() && !mesh.Materials.empty())
+				baseColor = mesh.Materials.front().BaseColorFactor;
+
+			if (CountTriangles(mesh) > ViewportPicture::TriangleBudget)
+			{
+				DrawBoundsBox(camera, mesh.ComputeBounds(transform), rgba, depth, width, height, light, baseColor);
+				return;
+			}
+
 			for (const MeshPrimitive& primitive : mesh.Primitives)
 			{
-				Vector4 baseColor(0.7f, 0.7f, 0.72f, 1.0f);
 				if (primitive.MaterialIndex < mesh.Materials.size())
 					baseColor = mesh.Materials[primitive.MaterialIndex].BaseColorFactor;
 
@@ -303,6 +340,21 @@ namespace Tension::Editor
 			}
 		}
 
+		void DrawMarker(const Camera& camera, std::uint8_t* rgba, std::vector<float>& depth, std::uint32_t width,
+						std::uint32_t height, Vector3 center, float half, Shade shade)
+		{
+			const Vector3 corners[8] = {
+				center + Vector3(-half, -half, -half), center + Vector3(half, -half, -half),
+				center + Vector3(half, half, -half),   center + Vector3(-half, half, -half),
+				center + Vector3(-half, -half, half),  center + Vector3(half, -half, half),
+				center + Vector3(half, half, half),	   center + Vector3(-half, half, half),
+			};
+			const int edges[12][2] = {{0, 1}, {1, 2}, {2, 3}, {3, 0}, {4, 5}, {5, 6},
+									  {6, 7}, {7, 4}, {0, 4}, {1, 5}, {2, 6}, {3, 7}};
+			for (const auto& edge : edges)
+				DrawThickLine(camera, rgba, depth, width, height, corners[edge[0]], corners[edge[1]], shade);
+		}
+
 		void DrawGizmo(const EditorViewport& viewport, const Scene& scene, std::uint8_t* rgba,
 					   std::vector<float>& depth, std::uint32_t width, std::uint32_t height)
 		{
@@ -336,8 +388,12 @@ namespace Tension::Editor
 			}
 
 			for (const GizmoAxis axis : axes)
-				DrawThickLine(camera, rgba, depth, width, height, origin, origin + AxisVector(axis) * length,
-							  AxisShade(axis));
+			{
+				const Vector3 end = origin + AxisVector(axis) * length;
+				DrawThickLine(camera, rgba, depth, width, height, origin, end, AxisShade(axis));
+				if (viewport.GetTool() == ViewportTool::Scale)
+					DrawMarker(camera, rgba, depth, width, height, end, length * 0.08f, AxisShade(axis));
+			}
 		}
 
 		bool HasDrawableMesh(const Scene& scene, Entity entity)

@@ -97,7 +97,10 @@ namespace Tension::Editor
 		bool RemoveColliders();
 		bool SetScript(std::string source);
 		bool SetScriptName(std::string name);
+		bool SetScriptFile(const std::filesystem::path& path);
 		bool RemoveScript();
+		Entity PlaceMesh(const std::filesystem::path& path);
+		Entity PlaceScript(const std::filesystem::path& path);
 		bool SetMesh(std::string assetPath);
 		bool SetPrimitive(PrimitiveComponent primitive);
 		bool RemoveMesh();
@@ -164,6 +167,8 @@ namespace Tension::Editor
 		void RememberSaved();
 		bool MatchesSaved() const;
 		std::string UniqueTag(std::string base) const;
+		std::string AvailableTag(std::string base) const;
+		std::string AssetReference(const std::filesystem::path& resolved) const;
 		std::string UniquePrefabName(std::string base) const;
 		void CopyAuthored(Entity source, Entity destination);
 		bool RequireEdit();

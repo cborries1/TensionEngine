@@ -418,12 +418,20 @@ namespace Tension::Editor
 				const std::filesystem::path path = ResolvePath(session, baseDirectory, tokens[1], true);
 				if (path.empty())
 					return Failed("Script file is missing");
-				std::ifstream file(path, std::ios::binary);
-				if (!file)
-					return Failed("Script file could not be opened");
-				std::ostringstream buffer;
-				buffer << file.rdbuf();
-				return Require(session.SetScript(buffer.str()), session);
+				return Require(session.SetScriptFile(path), session);
+			}
+
+			if (command == "place-mesh" || command == "place-script")
+			{
+				if (tokens.size() != 2)
+					return Failed(command + " expects a path");
+				const std::filesystem::path path = ResolvePath(session, baseDirectory, tokens[1], true);
+				if (path.empty())
+					return Failed(command == "place-mesh" ? "Mesh file is missing" : "Script file is missing");
+				const Entity entity = command == "place-mesh" ? session.PlaceMesh(path) : session.PlaceScript(path);
+				if (!entity)
+					return Failed(session.GetLastError());
+				return Done("ok " + Quote(session.GetScene().GetTag(entity)));
 			}
 
 			if (command == "set-mesh")
