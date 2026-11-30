@@ -127,9 +127,65 @@ namespace Tension
 			}
 		}
 
+		std::size_t CountTriangles(const Mesh& mesh)
+		{
+			std::size_t count = 0;
+			for (const MeshPrimitive& primitive : mesh.Primitives)
+				count += primitive.Indices.size() / 3;
+			return count;
+		}
+
+		void DrawWorldTriangle(const Camera& camera, std::uint8_t* rgba, std::vector<float>& depth, std::uint32_t width,
+							   std::uint32_t height, Vector3 a, Vector3 b, Vector3 c, Vector3 light, Vector4 color)
+		{
+			const Vector3 normal = SafeNormalize(glm::cross(b - a, c - a), Vector3(0.0f, 1.0f, 0.0f));
+			const float lambert = std::max(0.0f, glm::dot(normal, light));
+			const float shade = 0.25f + 0.75f * lambert;
+			const auto channel = [shade](float value)
+			{ return static_cast<std::uint8_t>(std::clamp(value * shade, 0.0f, 1.0f) * 255.0f + 0.5f); };
+			DrawTriangle(rgba, depth, width, height, Project(camera, a, width, height),
+						 Project(camera, b, width, height), Project(camera, c, width, height), channel(color.r),
+						 channel(color.g), channel(color.b));
+		}
+
+		void DrawMesh(const Camera& camera, const Mesh& mesh, const Mat4& transform, std::uint8_t* rgba,
+					  std::vector<float>& depth, std::uint32_t width, std::uint32_t height, Vector3 light)
+		{
+			Vector4 color(0.72f, 0.74f, 0.78f, 1.0f);
+			if (!mesh.Materials.empty())
+				color = mesh.Materials.front().BaseColorFactor;
+			if (CountTriangles(mesh) > ScenePictureTriangleBudget)
+			{
+				DrawBounds(camera, mesh.ComputeBounds(transform), rgba, depth, width, height, light, color);
+				return;
+			}
+
+			for (const MeshPrimitive& primitive : mesh.Primitives)
+			{
+				if (primitive.MaterialIndex < mesh.Materials.size())
+					color = mesh.Materials[primitive.MaterialIndex].BaseColorFactor;
+
+				const Mat4 world = transform * primitive.LocalToWorld;
+				const std::size_t vertexCount = primitive.Vertices.size();
+				for (std::size_t index = 0; index + 2 < primitive.Indices.size(); index += 3)
+				{
+					const std::uint32_t i0 = primitive.Indices[index];
+					const std::uint32_t i1 = primitive.Indices[index + 1];
+					const std::uint32_t i2 = primitive.Indices[index + 2];
+					if (i0 >= vertexCount || i1 >= vertexCount || i2 >= vertexCount)
+						continue;
+
+					const Vector3 a = Vector3(world * Vector4(primitive.Vertices[i0].Position, 1.0f));
+					const Vector3 b = Vector3(world * Vector4(primitive.Vertices[i1].Position, 1.0f));
+					const Vector3 c = Vector3(world * Vector4(primitive.Vertices[i2].Position, 1.0f));
+					DrawWorldTriangle(camera, rgba, depth, width, height, a, b, c, light, color);
+				}
+			}
+		}
+
 	} // namespace
 
-	void RasterizeSceneBounds(const RenderWorld& world, std::uint8_t* rgba, std::uint32_t width, std::uint32_t height)
+	void RasterizeScenePicture(const RenderWorld& world, std::uint8_t* rgba, std::uint32_t width, std::uint32_t height)
 	{
 		if (rgba == nullptr || width == 0 || height == 0)
 			return;
@@ -154,11 +210,7 @@ namespace Tension
 			if (instance.Geometry == nullptr)
 				continue;
 
-			Vector4 color(0.72f, 0.74f, 0.78f, 1.0f);
-			if (!instance.Geometry->Materials.empty())
-				color = instance.Geometry->Materials.front().BaseColorFactor;
-			DrawBounds(world.SceneCamera, instance.Geometry->ComputeBounds(instance.Transform), rgba, depth, width,
-					   height, light, color);
+			DrawMesh(world.SceneCamera, *instance.Geometry, instance.Transform, rgba, depth, width, height, light);
 		}
 	}
 

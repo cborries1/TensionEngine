@@ -1,6 +1,8 @@
 #include <doctest/doctest.h>
 
+#include "Tension/Renderer/Mesh.h"
 #include "Tension/Renderer/MeshLibrary.h"
+#include "Tension/Renderer/PbrMaterial.h"
 #include "Tension/Renderer/ScenePicture.h"
 #include "Tension/Scene/SceneDocument.h"
 #include "Tension/Scene/SceneView.h"
@@ -101,7 +103,47 @@ TEST_CASE("A scene frame draws the primitive in front of the camera")
 	CHECK(world.Sun.Direction.y == doctest::Approx(-1.0f));
 
 	std::vector<std::uint8_t> pixels(80 * 60 * 4, 0);
-	Tension::RasterizeSceneBounds(world, pixels.data(), 80, 60);
+	Tension::RasterizeScenePicture(world, pixels.data(), 80, 60);
+	const std::uint8_t* center = pixels.data() + (30 * 80 + 40) * 4;
+	const std::uint8_t* corner = pixels.data();
+	const int centerColor = static_cast<int>(center[0]) + center[1] + center[2];
+	const int cornerColor = static_cast<int>(corner[0]) + corner[1] + corner[2];
+	CHECK(centerColor != cornerColor);
+}
+
+TEST_CASE("A heavy mesh is drawn as its bounds")
+{
+	Tension::Mesh mesh;
+	Tension::MeshPrimitive primitive;
+	const float signs[2] = {-0.6f, 0.6f};
+	for (const float x : signs)
+	{
+		for (const float y : signs)
+		{
+			for (const float z : signs)
+			{
+				Tension::MeshVertex vertex;
+				vertex.Position = {x, y, z};
+				primitive.Vertices.push_back(vertex);
+			}
+		}
+	}
+	primitive.Indices.assign((Tension::ScenePictureTriangleBudget + 1) * 3, 0);
+	Tension::PbrMaterial material;
+	material.BaseColorFactor = {0.2f, 0.8f, 0.3f, 1.0f};
+	mesh.Materials.push_back(material);
+	mesh.Primitives.push_back(std::move(primitive));
+
+	Tension::RenderWorld world;
+	Tension::RenderInstance instance;
+	instance.Geometry = &mesh;
+	instance.Transform = Tension::Mat4(1.0f);
+	world.Instances.push_back(instance);
+	world.SceneCamera = Tension::DefaultSceneCamera(80.0f / 60.0f);
+	world.Sun.Direction = {-0.2f, -1.0f, -0.1f};
+
+	std::vector<std::uint8_t> pixels(80 * 60 * 4, 0);
+	Tension::RasterizeScenePicture(world, pixels.data(), 80, 60);
 	const std::uint8_t* center = pixels.data() + (30 * 80 + 40) * 4;
 	const std::uint8_t* corner = pixels.data();
 	const int centerColor = static_cast<int>(center[0]) + center[1] + center[2];
