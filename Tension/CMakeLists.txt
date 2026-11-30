@@ -19,6 +19,9 @@ add_library(Tension STATIC
 	src/Tension/Audio/AudioDevice.cpp
 	src/Tension/Audio/Miniaudio.cpp
 	src/Tension/Scripting/ScriptHost.cpp
+	src/Tension/Physics/PhysicsWorld.cpp
+	src/Tension/Scene/Scene.cpp
+	src/Tension/Scene/SceneScript.cpp
 	src/Tension/Renderer/Image.cpp
 	src/Tension/Renderer/ImageDecoder.cpp
 	src/Tension/Renderer/StbImage.cpp
@@ -91,6 +94,7 @@ target_link_libraries(Tension
 		${TENSION_GLSLANG_LIBS}
 		Tension::Lua
 		Tension::Miniaudio
+		reactphysics3d
 )
 
 # Static libraries do not absorb their private link dependencies. Executables
@@ -102,6 +106,7 @@ target_link_libraries(Tension INTERFACE
 	$<LINK_ONLY:Vulkan::Headers>
 	$<LINK_ONLY:${TENSION_VULKAN_LOADER}>
 	$<LINK_ONLY:Tension::Lua>
+	$<LINK_ONLY:reactphysics3d>
 )
 
 foreach(tension_glslang IN LISTS TENSION_GLSLANG_LIBS)

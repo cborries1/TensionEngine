@@ -27,6 +27,12 @@ Release uses the `release` preset. Dependencies are fetched and pinned by `cmake
 
 Callers pass meshes from `GltfImporter`, an optional `ImageBasedLight` baked from a Radiance `.hdr` file (the format Poly Haven publishes), and a camera. `Renderer::Draw` prepares metallic-roughness lighting, a directional soft shadow map, SSAO, and an ACES tonemap on the CPU. Vulkan passes run only after the device is acquired. `MeshGizmo` is the translate gizmo an editor viewport calls.
 
+## Scene, physics, and scripts
+
+`Scene` stores entities and components. Every entity has a tag and a transform. `RigidBodyComponent` plus a box, sphere, or capsule collider is simulated by `PhysicsWorld` (ReactPhysics3D). A prefab is an entity that stays in the scene for editing and is not simulated; `SpawnPrefab` copies it into the live world.
+
+`ScriptComponent` source is Lua. `OnCreate`, `OnUpdate(dt)`, and `OnDestroy` are optional. `dt` is seconds. The global `entity` is the owner. `OnCreate` runs on the frame the script is attached, including for entities spawned earlier in that update. `OnUpdate` starts on the following update. The `Tension` table creates and destroys entities, spawns entities and prefabs, reads and writes transforms, and drives rigid bodies. `Scene::OnUpdate` is the frame step a layer calls.
+
 Headless hosts exit after one frame unless `--frames` is set. `--frames 0` runs until `Application::Close`.
 
 ```bash

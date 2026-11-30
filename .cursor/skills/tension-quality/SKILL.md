@@ -12,6 +12,7 @@ Tension is production software. A change is done when it builds with warnings as
 - Behavior for a concept lives on that concept. Callers stay thin.
 - `Window` is the only type that includes GLFW. Translation units under `Tension/src/Platform/Vulkan` are the only files that include NVRHI or glslang.
 - `ScriptHost` is the only translation unit that includes Lua. Game bindings do not go in `ScriptHost`.
+- `PhysicsWorld.cpp` is the only translation unit that includes ReactPhysics3D.
 - `Miniaudio.cpp` compiles the miniaudio implementation. `AudioDevice` is the engine-facing type.
 - Dependencies are declared in `cmake/Dependencies.cmake` with FetchContent. Do not copy upstream sources into the repo.
 
