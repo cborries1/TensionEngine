@@ -19,7 +19,7 @@ Run a single doctest case with `./build/Tests/TensionTests -tc="Layer stack keep
 
 - Construct the type under test and assert an observable result: order, count, return value, or side effect.
 - Fail when the behavior is wrong. `CHECK(true)` and tests that only construct and destroy without an assertion do not count.
-- Live next to the subsystem: `Tests/Core`, `Tests/Math`, `Tests/Platform`, `Tests/Audio`, `Tests/Scripting`, `Tests/Renderer`.
+- Live next to the subsystem: `Tests/Core`, `Tests/Math`, `Tests/Platform`, `Tests/Audio`, `Tests/Scripting`, `Tests/Physics`, `Tests/Scene`, `Tests/Renderer`.
 
 Doctest is the framework. `Tests/TestMain.cpp` owns `main`. Other test files include `<doctest/doctest.h>` and do not define `main`.
 

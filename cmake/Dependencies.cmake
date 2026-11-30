@@ -105,7 +105,21 @@ FetchContent_Declare(
 	GIT_SHALLOW TRUE
 )
 
-FetchContent_MakeAvailable(glfw glm nvrhi miniaudio lua cgltf stb glslang)
+set(RP3D_COMPILE_TESTBED OFF CACHE BOOL "" FORCE)
+set(RP3D_COMPILE_TESTS OFF CACHE BOOL "" FORCE)
+set(RP3D_PROFILING_ENABLED OFF CACHE BOOL "" FORCE)
+set(RP3D_CODE_COVERAGE_ENABLED OFF CACHE BOOL "" FORCE)
+set(RP3D_DOUBLE_PRECISION_ENABLED OFF CACHE BOOL "" FORCE)
+set(RP3D_GENERATE_DOCUMENTATION OFF CACHE BOOL "" FORCE)
+
+FetchContent_Declare(
+	reactphysics3d
+	GIT_REPOSITORY https://github.com/DanielChappuis/reactphysics3d.git
+	GIT_TAG v0.10.2
+	GIT_SHALLOW TRUE
+)
+
+FetchContent_MakeAvailable(glfw glm nvrhi miniaudio lua cgltf stb glslang reactphysics3d)
 
 if(TENSION_BUILD_TESTS)
 	FetchContent_MakeAvailable(doctest)
