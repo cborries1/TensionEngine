@@ -61,6 +61,16 @@ namespace
 		return std::string(std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>());
 	}
 
+	std::string ShellCommand(std::string_view command)
+	{
+#if defined(_WIN32)
+		// std::system invokes cmd /c. A leading quote makes cmd remove the first and last quote.
+		return "\"" + std::string(command) + "\"";
+#else
+		return std::string(command);
+#endif
+	}
+
 	int ProcessStatus(int status)
 	{
 #if defined(_WIN32)
@@ -83,7 +93,7 @@ namespace
 		const std::string command = std::format("\"{}\" --headless --frames 1 --commands \"{}\" > \"{}\" 2>&1",
 												std::string(TENSION_EDITOR_EXECUTABLE),
 												(run.Directory / "feature-test.commands").string(), logPath.string());
-		run.Status = ProcessStatus(std::system(command.c_str()));
+		run.Status = ProcessStatus(std::system(ShellCommand(command).c_str()));
 		run.EditorLog = ReadFile(logPath);
 		return run;
 	}
@@ -350,7 +360,7 @@ TEST_CASE("Feature scene runs every component and the scripting API")
 	const std::string runtimeCommand =
 		std::format("\"{}\" --headless --frames 4 --scene \"{}\" > \"{}\" 2>&1",
 					std::string(TENSION_RUNTIME_EXECUTABLE), run.Scene.string(), runtimeLog.string());
-	const int runtimeStatus = ProcessStatus(std::system(runtimeCommand.c_str()));
+	const int runtimeStatus = ProcessStatus(std::system(ShellCommand(runtimeCommand).c_str()));
 	INFO(ReadFile(runtimeLog));
 	CHECK(runtimeStatus == 0);
 

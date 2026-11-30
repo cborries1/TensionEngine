@@ -264,6 +264,7 @@ def stage_linux(executable: Path, destination: Path) -> None:
 
 
 def smoke_headless(executable: Path) -> None:
+    executable = executable.resolve()
     completed = subprocess.run(
         [str(executable), "--headless", "--frames", "1"],
         cwd=executable.parent,
@@ -275,6 +276,8 @@ def smoke_headless(executable: Path) -> None:
 
 
 def stage(executable: Path, destination: Path, vulkan_loader: Path | None) -> None:
+    executable = executable.resolve()
+    destination = destination.resolve()
     if destination.exists():
         shutil.rmtree(destination)
     destination.mkdir(parents=True)
