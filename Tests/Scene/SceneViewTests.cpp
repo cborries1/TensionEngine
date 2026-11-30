@@ -1,7 +1,12 @@
 #include <doctest/doctest.h>
 
+#include "Tension/Renderer/MeshLibrary.h"
+#include "Tension/Renderer/ScenePicture.h"
 #include "Tension/Scene/SceneDocument.h"
 #include "Tension/Scene/SceneView.h"
+
+#include <cstdint>
+#include <vector>
 
 #include <filesystem>
 
@@ -76,4 +81,30 @@ TEST_CASE("Play camera and directional light come from the scene")
 	REQUIRE(loadedLight != nullptr);
 	CHECK(loadedLight->Intensity == doctest::Approx(2.0f));
 	CHECK(Tension::SceneDirectionalLight(loaded).Color.z == doctest::Approx(0.6f));
+}
+
+TEST_CASE("A scene frame draws the primitive in front of the camera")
+{
+	Tension::Scene scene;
+	const Tension::Entity box = scene.CreateEntity("Box");
+	Tension::PrimitiveComponent primitive;
+	primitive.Shape = Tension::PrimitiveShape::Cube;
+	scene.AddComponent(box, primitive);
+
+	Tension::MeshLibrary meshes;
+	std::string error;
+	const Tension::Camera camera = Tension::DefaultSceneCamera(80.0f / 60.0f);
+	const Tension::RenderWorld world = Tension::BuildSceneFrame(scene, meshes, camera, 80, 60, {}, error);
+	CHECK(error.empty());
+	REQUIRE(world.Instances.size() == 1);
+	CHECK(world.SceneCamera.Position().z == doctest::Approx(6.0f));
+	CHECK(world.Sun.Direction.y == doctest::Approx(-1.0f));
+
+	std::vector<std::uint8_t> pixels(80 * 60 * 4, 0);
+	Tension::RasterizeSceneBounds(world, pixels.data(), 80, 60);
+	const std::uint8_t* center = pixels.data() + (30 * 80 + 40) * 4;
+	const std::uint8_t* corner = pixels.data();
+	const int centerColor = static_cast<int>(center[0]) + center[1] + center[2];
+	const int cornerColor = static_cast<int>(corner[0]) + corner[1] + corner[2];
+	CHECK(centerColor != cornerColor);
 }

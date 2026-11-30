@@ -24,6 +24,7 @@ add_library(Tension STATIC
 	src/Tension/Physics/PhysicsWorld.cpp
 	src/Tension/Scene/Scene.cpp
 	src/Tension/Scene/SceneView.cpp
+	src/Tension/Renderer/ScenePicture.cpp
 	src/Tension/Scene/SceneScript.cpp
 	src/Tension/Scene/SceneDocument.cpp
 	src/Tension/Renderer/Image.cpp
