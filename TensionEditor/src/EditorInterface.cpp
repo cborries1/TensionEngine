@@ -1055,8 +1055,8 @@ namespace Tension::Editor
 		{
 			if (m_Script.Value.empty())
 				session.RemoveScript();
-			else if (session.SetScript(m_Script.Value))
-				session.SetScriptName(m_ScriptName.Value);
+			else
+				session.SetScript(m_Script.Value, m_ScriptName.Value);
 		}
 		ImGui::SameLine();
 		if (scene.HasComponent<ScriptComponent>(entity) && ImGui::Button("Remove Script"))
@@ -1455,6 +1455,13 @@ namespace Tension::Editor
 					OpenAsset(session, path);
 				else if (!session.IsPlaying())
 					ApplyAsset(session, path, true);
+			}
+			else if (!session.IsPlaying() && (entry.Kind == AssetKind::Mesh || entry.Kind == AssetKind::Script))
+			{
+				if (!session.AssignAsset(path))
+					m_AssetMessage = session.GetLastError();
+				else
+					m_AssetMessage.clear();
 			}
 		}
 		ImGui::EndChild();

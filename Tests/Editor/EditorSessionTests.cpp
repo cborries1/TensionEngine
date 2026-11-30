@@ -513,6 +513,131 @@ TEST_CASE("A shaped scene can be edited, saved, and played")
 	CHECK(loaded.GetScene().GetTranslation(loaded.GetScene().FindEntity("Cube")).y == doctest::Approx(3.0f));
 }
 
+TEST_CASE("Material, mesh, and script edits undo as one step")
+{
+	const std::filesystem::path directory = std::filesystem::temp_directory_path() / "tension-assign-asset";
+	WriteTriangle(directory);
+	{
+		std::ofstream script(directory / "move.lua");
+		script << "function OnUpdate(dt)\nend\n";
+	}
+
+	Tension::Editor::EditorSession session;
+	session.SetAssetRoot(directory);
+	REQUIRE(session.CreateEntity("Prop"));
+
+	session.BeginCoalesce();
+	Tension::MaterialComponent red;
+	red.BaseColorFactor = {1.0f, 0.0f, 0.0f, 1.0f};
+	red.MetallicFactor = 0.0f;
+	red.RoughnessFactor = 1.0f;
+	CHECK(session.SetMaterial(red));
+	Tension::MaterialComponent green = red;
+	green.BaseColorFactor = {0.0f, 1.0f, 0.0f, 1.0f};
+	CHECK(session.SetMaterial(green));
+	session.EndCoalesce();
+	CHECK(session.GetScene()
+			  .TryGetComponent<Tension::MaterialComponent>(session.GetScene().FindEntity("Prop"))
+			  ->BaseColorFactor.g == doctest::Approx(1.0f));
+	CHECK(session.Undo());
+	CHECK_FALSE(session.GetScene().HasComponent<Tension::MaterialComponent>(session.GetScene().FindEntity("Prop")));
+
+	CHECK(session.Select(session.GetScene().FindEntity("Prop")));
+	CHECK(session.SetMesh("triangle.gltf"));
+	CHECK(session.Undo());
+	CHECK_FALSE(session.GetScene().HasComponent<Tension::MeshComponent>(session.GetScene().FindEntity("Prop")));
+
+	CHECK(session.Select(session.GetScene().FindEntity("Prop")));
+	CHECK(session.AssignAsset(directory / "triangle.gltf"));
+	CHECK(
+		session.GetScene().TryGetComponent<Tension::MeshComponent>(session.GetScene().FindEntity("Prop"))->AssetPath ==
+		"triangle.gltf");
+	CHECK(session.AssignAsset(directory / "triangle.gltf"));
+	CHECK(session.Undo());
+	CHECK_FALSE(session.GetScene().HasComponent<Tension::MeshComponent>(session.GetScene().FindEntity("Prop")));
+
+	CHECK(session.Select(session.GetScene().FindEntity("Prop")));
+	CHECK(session.SetScript("function OnUpdate(dt)\nend\n", std::string("Move")));
+	const Tension::ScriptComponent* script =
+		session.GetScene().TryGetComponent<Tension::ScriptComponent>(session.GetScene().FindEntity("Prop"));
+	REQUIRE(script != nullptr);
+	CHECK(script->Name == "Move");
+	CHECK(script->Source.find("OnUpdate") != std::string::npos);
+	CHECK(session.Undo());
+	CHECK_FALSE(session.GetScene().HasComponent<Tension::ScriptComponent>(session.GetScene().FindEntity("Prop")));
+
+	const Tension::Editor::CommandResult assigned =
+		Tension::Editor::ExecuteCommands(session, "select Prop\nassign move.lua\n", directory);
+	CHECK(assigned.Ok);
+	script = session.GetScene().TryGetComponent<Tension::ScriptComponent>(session.GetScene().FindEntity("Prop"));
+	REQUIRE(script != nullptr);
+	CHECK(script->Name == "move");
+	CHECK(session.Undo());
+	CHECK_FALSE(session.GetScene().HasComponent<Tension::ScriptComponent>(session.GetScene().FindEntity("Prop")));
+}
+
+TEST_CASE("Rotate and scale gizmos undo the shape and its child")
+{
+	Tension::Editor::EditorSession session;
+	const Tension::Entity box = session.CreateShape(Tension::PrimitiveShape::Cube);
+	REQUIRE(box);
+	const Tension::Entity child = session.CreateEntity("Child");
+	REQUIRE(child);
+	CHECK(session.SetTranslation({2.0f, 0.0f, 0.0f}));
+	CHECK(session.Select(box));
+	CHECK(session.SetParent(child, box));
+	session.SetViewportSize(320, 240);
+
+	const float length = session.GetViewport().GizmoLength(session.GetScene());
+	float x = 0.0f;
+	float y = 0.0f;
+	session.GetViewport().SetTool(Tension::Editor::ViewportTool::Rotate);
+	REQUIRE(
+		session.GetViewport().GetCamera().WorldToScreen(Tension::Vector3(length, 0.0f, 0.0f), 320.0f, 240.0f, x, y));
+	Tension::Editor::ViewportPointer press;
+	press.X = x;
+	press.Y = y;
+	press.LeftDown = true;
+	press.LeftPressed = true;
+	session.ApplyViewportPointer(press);
+	REQUIRE(
+		session.GetViewport().GetCamera().WorldToScreen(Tension::Vector3(0.0f, 0.0f, length), 320.0f, 240.0f, x, y));
+	Tension::Editor::ViewportPointer drag = press;
+	drag.LeftPressed = false;
+	drag.X = x;
+	drag.Y = y;
+	CHECK(session.ApplyViewportPointer(drag).TransformChanged);
+	session.ApplyViewportPointer({});
+	const Tension::Vector3 rotated = session.GetScene().GetTranslation(child);
+	CHECK(glm::length(rotated - Tension::Vector3(2.0f, 0.0f, 0.0f)) > 0.5f);
+	CHECK(session.Undo());
+	CHECK(session.GetScene().GetTranslation(session.GetScene().FindEntity("Child")).x ==
+		  doctest::Approx(2.0f).epsilon(0.05));
+	CHECK(session.Redo());
+	CHECK(glm::length(session.GetScene().GetTranslation(session.GetScene().FindEntity("Child")) - rotated) < 0.05f);
+
+	CHECK(session.Undo());
+	CHECK(session.Select(session.GetScene().FindEntity("Cube")));
+	session.GetViewport().SetTool(Tension::Editor::ViewportTool::Scale);
+	const Tension::Vector3 axisPoint(length * 0.75f, 0.0f, 0.0f);
+	const Tension::Vector3 draggedPoint(length * 0.75f + 2.0f, 0.0f, 0.0f);
+	REQUIRE(session.GetViewport().GetCamera().WorldToScreen(axisPoint, 320.0f, 240.0f, x, y));
+	press.X = x;
+	press.Y = y;
+	session.ApplyViewportPointer(press);
+	REQUIRE(session.GetViewport().GetCamera().WorldToScreen(draggedPoint, 320.0f, 240.0f, x, y));
+	drag.X = x;
+	drag.Y = y;
+	CHECK(session.ApplyViewportPointer(drag).TransformChanged);
+	session.ApplyViewportPointer({});
+	CHECK(session.GetScene().GetScale(session.GetScene().FindEntity("Cube")).x > 1.5f);
+	CHECK(session.GetScene().GetTranslation(session.GetScene().FindEntity("Child")).x > 2.5f);
+	CHECK(session.Undo());
+	CHECK(session.GetScene().GetScale(session.GetScene().FindEntity("Cube")).x == doctest::Approx(1.0f).epsilon(0.05));
+	CHECK(session.GetScene().GetTranslation(session.GetScene().FindEntity("Child")).x ==
+		  doctest::Approx(2.0f).epsilon(0.05));
+}
+
 TEST_CASE("Editor console records a device error")
 {
 	Tension::Editor::EditorConsole console;

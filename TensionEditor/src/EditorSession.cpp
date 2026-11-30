@@ -172,17 +172,28 @@ namespace Tension::Editor
 		return Succeed();
 	}
 
+	bool EditorSession::DocumentMatches(const EditorSnapshot& snapshot) const
+	{
+		std::string text;
+		const SceneDocumentResult written = SceneDocument::Write(m_Scene, text);
+		return written.Ok && text == snapshot.Document;
+	}
+
 	bool EditorSession::CommitEdit(std::optional<EditorSnapshot> before)
 	{
 		if (!m_Restoring)
 		{
-			if (m_UndoBatch > 0)
-				m_BatchChanged = true;
-			else if (before.has_value())
-				PushUndo(std::move(*before));
-
-			if (m_UndoBatch == 0)
+			const bool inBatch = m_UndoBatch > 0;
+			if (inBatch)
 			{
+				if (m_BatchBefore.has_value())
+					m_BatchChanged = !DocumentMatches(*m_BatchBefore);
+				else
+					m_BatchChanged = true;
+			}
+			else if (before.has_value() && !DocumentMatches(*before))
+			{
+				PushUndo(std::move(*before));
 				m_PointerBefore.reset();
 				m_PointerChanged = false;
 			}
@@ -910,19 +921,21 @@ namespace Tension::Editor
 		return CommitEdit(before);
 	}
 
-	bool EditorSession::SetScript(std::string source)
+	bool EditorSession::SetScript(std::string source, std::optional<std::string> name)
 	{
 		if (!RequireEdit() || !RequireSelection())
 			return false;
 
 		const Entity entity = m_Viewport.GetSelection();
-		std::string name;
-		if (const ScriptComponent* existing = m_Scene.TryGetComponent<ScriptComponent>(entity))
-			name = existing->Name;
+		if (!name.has_value())
+		{
+			if (const ScriptComponent* existing = m_Scene.TryGetComponent<ScriptComponent>(entity))
+				name = existing->Name;
+		}
 		const std::optional<EditorSnapshot> before = TakeUndoSnapshot();
 		m_Scene.SetScript(entity, std::move(source));
 		if (ScriptComponent* script = m_Scene.TryGetComponent<ScriptComponent>(entity))
-			script->Name = std::move(name);
+			script->Name = name.value_or("");
 		return CommitEdit(before);
 	}
 
@@ -948,6 +961,23 @@ namespace Tension::Editor
 		if (ScriptComponent* script = m_Scene.TryGetComponent<ScriptComponent>(entity))
 			script->Name = resolved.stem().string();
 		return CommitEdit(before);
+	}
+
+	bool EditorSession::AssignAsset(const std::filesystem::path& path)
+	{
+		if (!RequireEdit() || !RequireSelection())
+			return false;
+
+		const std::filesystem::path resolved = ResolveAsset(path);
+		if (resolved.empty())
+			return Fail("Asset file is missing");
+
+		const std::string extension = resolved.extension().string();
+		if (extension == ".gltf" || extension == ".glb")
+			return SetMesh(AssetReference(resolved));
+		if (extension == ".lua")
+			return SetScriptFile(resolved);
+		return Fail("Asset is not a mesh or a script");
 	}
 
 	Entity EditorSession::PlaceMesh(const std::filesystem::path& path)

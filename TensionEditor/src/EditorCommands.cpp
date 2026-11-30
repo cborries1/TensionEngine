@@ -421,6 +421,16 @@ namespace Tension::Editor
 				return Require(session.SetScriptFile(path), session);
 			}
 
+			if (command == "assign")
+			{
+				if (tokens.size() != 2)
+					return Failed("assign expects a path");
+				const std::filesystem::path path = ResolvePath(session, baseDirectory, tokens[1], true);
+				if (path.empty())
+					return Failed("Asset file is missing");
+				return Require(session.AssignAsset(path), session);
+			}
+
 			if (command == "place-mesh" || command == "place-script")
 			{
 				if (tokens.size() != 2)
