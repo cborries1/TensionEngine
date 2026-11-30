@@ -7,6 +7,7 @@ set(GLFW_BUILD_DOCS OFF CACHE BOOL "" FORCE)
 set(GLFW_BUILD_TESTS OFF CACHE BOOL "" FORCE)
 set(GLFW_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
 set(GLFW_INSTALL OFF CACHE BOOL "" FORCE)
+set(USE_MSVC_RUNTIME_LIBRARY_DLL OFF CACHE BOOL "" FORCE)
 
 FetchContent_Declare(
 	glfw
@@ -129,6 +130,19 @@ FetchContent_Declare(
 )
 
 FetchContent_MakeAvailable(glfw glm nvrhi miniaudio lua cgltf stb glslang reactphysics3d imgui)
+
+# DefaultLogger calls std::chrono::system_clock and includes <ctime> only.
+# MSVC declares that clock from <chrono>, not from <ctime> or <mutex>.
+if(MSVC)
+	set(tension_default_logger "${reactphysics3d_SOURCE_DIR}/include/reactphysics3d/utils/DefaultLogger.h")
+	file(READ "${tension_default_logger}" tension_default_logger_text)
+	string(FIND "${tension_default_logger_text}" "#include <chrono>" tension_chrono_include)
+	if(tension_chrono_include EQUAL -1)
+		string(REPLACE "#include <ctime>" "#include <ctime>\n#include <chrono>"
+			tension_default_logger_text "${tension_default_logger_text}")
+		file(WRITE "${tension_default_logger}" "${tension_default_logger_text}")
+	endif()
+endif()
 
 if(TENSION_BUILD_TESTS)
 	FetchContent_MakeAvailable(doctest)

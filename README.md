@@ -4,6 +4,14 @@ Tension is a 3D game engine for Windows, macOS, and Ubuntu 24+. The core is the 
 
 Vulkan is the graphics API. GLFW creates windows. glm is the math library. miniaudio is the audio library. Lua is the scripting language. Device and window creation stay behind `GraphicsDevice` and `Window`. Constructing a graphics device does not create a Vulkan device. Unit tests and headless hosts do not open a window.
 
+## Download
+
+Current editor builds are attached to the [tension-editor](https://github.com/cborries1/TensionEngine/releases/tag/tension-editor) release. A push to `main` publishes them from the release configuration.
+
+Windows: download `TensionEditor-windows-x64.zip`, extract it, and double-click `TensionEditor.exe`. `vulkan-1.dll` is in the same folder. The executable opens the editor window with no console and no arguments.
+
+Linux: download `TensionEditor-linux-x64.zip`, extract it, and double-click `TensionEditor.desktop`.
+
 ## Build
 
 Linux configure needs a C++20 compiler, CMake 3.24 or newer, Ninja, and the GLFW platform packages:

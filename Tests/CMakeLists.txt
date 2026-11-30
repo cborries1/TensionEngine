@@ -24,6 +24,7 @@ add_executable(TensionTests
 	Renderer/RendererTests.cpp
 	Editor/EditorSessionTests.cpp
 	Editor/EditorInterfaceTests.cpp
+	Editor/EditorExecutableTests.cpp
 	Editor/RuntimeLayerTests.cpp
 	Scene/FeatureSceneTests.cpp
 )

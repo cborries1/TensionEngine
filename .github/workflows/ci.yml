@@ -2,7 +2,12 @@ name: CI
 
 on:
   push:
+    branches:
+      - "**"
   pull_request:
+
+permissions:
+  contents: read
 
 jobs:
   linux:
@@ -13,16 +18,127 @@ jobs:
       - name: Install build packages
         run: |
           sudo apt-get update
-          sudo apt-get install -y build-essential cmake ninja-build pkg-config \
+          sudo apt-get install -y build-essential cmake ninja-build pkg-config patchelf zip \
             libx11-dev libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev \
             libxext-dev libxfixes-dev libxrender-dev \
-            libwayland-dev wayland-protocols libxkbcommon-dev
+            libwayland-dev wayland-protocols libxkbcommon-dev \
+            libvulkan1 xvfb
 
       - name: Configure
-        run: cmake --preset debug
+        run: cmake --preset debug -DFETCHCONTENT_BASE_DIR="${GITHUB_WORKSPACE}/.deps"
 
       - name: Build
         run: cmake --build --preset debug
 
       - name: Test
         run: ctest --test-dir build --output-on-failure
+
+      - name: Configure release
+        run: cmake --preset release -DFETCHCONTENT_BASE_DIR="${GITHUB_WORKSPACE}/.deps"
+
+      - name: Build release editor
+        run: cmake --build --preset release --target TensionEditor
+
+      - name: Package release editor
+        run: |
+          python3 scripts/package_editor.py \
+            --executable build-release/TensionEditor/TensionEditor \
+            --destination dist/TensionEditor
+          export XDG_RUNTIME_DIR="${RUNNER_TEMP}/runtime"
+          mkdir -p "$XDG_RUNTIME_DIR"
+          chmod 700 "$XDG_RUNTIME_DIR"
+          set +e
+          xvfb-run -a timeout 3 dist/TensionEditor/TensionEditor
+          status=$?
+          set -e
+          if [ "$status" -ne 124 ]; then
+            echo "TensionEditor exited before the window could stay open (status $status)"
+            exit 1
+          fi
+          (cd dist && zip -r -X TensionEditor-linux-x64.zip TensionEditor)
+
+      - name: Upload Linux editor
+        uses: actions/upload-artifact@v4
+        with:
+          name: TensionEditor-linux-x64
+          path: dist/TensionEditor-linux-x64.zip
+          if-no-files-found: error
+
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Enable long paths
+        run: git config --global core.longpaths true
+
+      - name: MSVC environment
+        uses: ilammy/msvc-dev-cmd@v1
+
+      - name: Install Vulkan SDK
+        uses: jakoch/install-vulkan-sdk-action@v1.7.0
+        with:
+          vulkan_version: "1.4.363.0"
+          install_runtime: true
+          cache: true
+          stripdown: false
+
+      - name: Configure
+        run: cmake --preset release
+
+      - name: Build
+        run: cmake --build --preset release
+
+      - name: Test
+        run: ctest --test-dir build-release --output-on-failure
+
+      - name: Package release editor
+        shell: pwsh
+        run: |
+          if (-not (Test-Path build-release/editor-package/TensionEditor.exe)) {
+            throw "TensionEditor.exe was not packaged"
+          }
+          New-Item -ItemType Directory -Force -Path dist/TensionEditor | Out-Null
+          Copy-Item build-release/editor-package/* dist/TensionEditor -Recurse
+          if (Test-Path dist/TensionEditor-windows-x64.zip) {
+            Remove-Item dist/TensionEditor-windows-x64.zip
+          }
+          Compress-Archive -Path dist/TensionEditor -DestinationPath dist/TensionEditor-windows-x64.zip
+
+      - name: Upload Windows editor
+        uses: actions/upload-artifact@v4
+        with:
+          name: TensionEditor-windows-x64
+          path: dist/TensionEditor-windows-x64.zip
+          if-no-files-found: error
+
+  release:
+    needs: [linux, windows]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+
+      - name: Publish editor release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          sed -e 's/^[[:space:]]*//' > release-notes.md <<'EOF'
+          ## Tension Editor
+
+          Double-click builds from `main`.
+
+          - Windows: download `TensionEditor-windows-x64.zip`, extract it, and double-click `TensionEditor.exe`. `vulkan-1.dll` is in the same folder. The program opens the editor window and does not open a console.
+          - Linux: download `TensionEditor-linux-x64.zip`, extract it, and double-click `TensionEditor.desktop`.
+          EOF
+          gh release delete tension-editor --yes --cleanup-tag || true
+          gh release create tension-editor \
+            --target "${{ github.sha }}" \
+            --title "Tension Editor" \
+            --notes-file release-notes.md \
+            dist/TensionEditor-windows-x64/TensionEditor-windows-x64.zip \
+            dist/TensionEditor-linux-x64/TensionEditor-linux-x64.zip

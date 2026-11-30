@@ -61,6 +61,8 @@ namespace Tension
 		float SegmentDistance(Vector3 position, Vector3 axisEnd, const GizmoRay& ray, float& rayDistance,
 							  Vector3& point)
 		{
+			point = Vector3(0.0f);
+			rayDistance = 0.0f;
 			const Vector3 direction = SafeNormalize(ray.Direction, Vector3(0.0f, 0.0f, -1.0f));
 			const Vector3 segment = axisEnd - position;
 			const float segmentLength2 = glm::dot(segment, segment);
@@ -113,7 +115,7 @@ namespace Tension
 		for (const GizmoAxis axis : axes)
 		{
 			float distance = 0.0f;
-			Vector3 point;
+			Vector3 point(0.0f);
 			const float separation =
 				SegmentDistance(position, position + AxisDirection(axis) * axisLength, ray, distance, point);
 			if (separation > bestSeparation)
