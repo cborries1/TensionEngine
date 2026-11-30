@@ -29,6 +29,12 @@ namespace Tension::Editor
 						 std::uint8_t* rgba, std::uint32_t width, std::uint32_t height,
 						 const Bounds* selection = nullptr);
 
+		// Uses rendererImage when it is a tightly packed image of width by height.
+		// The grid, selection, and gizmo are drawn over that image. A null image draws the CPU picture.
+		static void Compose(const EditorViewport& viewport, const Scene& scene, const RenderWorld& world,
+							std::uint8_t* rgba, std::uint32_t width, std::uint32_t height, const Bounds* selection,
+							const std::uint8_t* rendererImage);
+
 		// Draws the grid, when requested, the selection bounds, and the active gizmo on top of an existing image.
 		static void DrawOverlay(const EditorViewport& viewport, const Scene& scene, std::uint8_t* rgba,
 								std::uint32_t width, std::uint32_t height, bool grid,

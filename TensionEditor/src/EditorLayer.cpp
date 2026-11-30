@@ -120,25 +120,34 @@ namespace Tension::Editor
 	void EditorLayer::SubmitJob(void* data)
 	{
 		auto* layer = static_cast<EditorLayer*>(data);
+		layer->m_RenderOk = false;
 		layer->m_FrameError.clear();
-		if (layer->m_Device == nullptr || layer->m_Renderer == nullptr || !layer->m_Device->IsAcquired())
+		if (layer->m_RenderTarget == nullptr || layer->m_Device == nullptr || layer->m_Renderer == nullptr ||
+			!layer->m_Device->IsAcquired())
 			return;
 
 		std::string worldError;
 		const RenderWorld world = layer->m_Session.BuildRenderWorld(worldError);
-		if (world.Width == 0 || world.Height == 0)
-			return;
-		if (!worldError.empty())
-			TN_WARN("{}", worldError);
-
-		const RenderSubmission submission = layer->m_Renderer->Draw(world);
-		if (submission.Gpu == GpuSubmitStatus::Failed)
+		if (world.Width != layer->m_RenderWidth || world.Height != layer->m_RenderHeight || world.Width == 0 ||
+			world.Height == 0)
 		{
-			layer->m_FrameError = submission.Error.empty() ? "Vulkan frame failed" : submission.Error;
+			layer->m_FrameError = "Viewport size does not match the renderer frame";
 			return;
 		}
+		if (worldError != layer->m_LoggedWorldError)
+		{
+			layer->m_LoggedWorldError = worldError;
+			if (!worldError.empty())
+				TN_WARN("{}", worldError);
+		}
+
+		const RenderSubmission submission = layer->m_Renderer->Draw(world);
 		if (submission.Gpu != GpuSubmitStatus::Submitted)
+		{
+			if (submission.Gpu == GpuSubmitStatus::Failed)
+				layer->m_FrameError = submission.Error.empty() ? "Vulkan frame failed" : submission.Error;
 			return;
+		}
 
 		const std::size_t byteCount =
 			static_cast<std::size_t>(world.Width) * static_cast<std::size_t>(world.Height) * 4;
@@ -150,41 +159,55 @@ namespace Tension::Editor
 			return;
 		}
 
-		layer->m_Presented = std::move(pixels);
-		layer->m_PresentedWidth = world.Width;
-		layer->m_PresentedHeight = world.Height;
-		layer->m_PresentedValid = true;
+		*layer->m_RenderTarget = std::move(pixels);
+		layer->m_RenderOk = true;
 	}
 
-	void EditorLayer::SubmitViewport()
+	bool EditorLayer::RenderViewport(void* user, std::uint32_t width, std::uint32_t height,
+									 std::vector<std::uint8_t>& rgba)
 	{
-		if (m_GpuStopped || m_DeviceAbandoned || m_Device == nullptr || !m_Device->IsAcquired())
-			return;
+		auto* layer = static_cast<EditorLayer*>(user);
+		if (layer == nullptr || width == 0 || height == 0 || layer->m_DeviceAbandoned || layer->m_Device == nullptr ||
+			layer->m_Renderer == nullptr || !layer->m_Device->IsAcquired())
+			return false;
 
+		layer->m_RenderWidth = width;
+		layer->m_RenderHeight = height;
+		layer->m_RenderTarget = &rgba;
+		layer->m_RenderOk = false;
 		std::string fault;
-		if (!FaultGuard::Run(&EditorLayer::SubmitJob, this, fault))
+		const bool ran = FaultGuard::Run(&EditorLayer::SubmitJob, layer, fault);
+		layer->m_RenderTarget = nullptr;
+		if (!ran)
 		{
-			AbandonDevice();
-			m_DeviceStatus = fault.empty() ? "Vulkan frame fault" : fault;
-			TN_ERROR("{}", m_DeviceStatus);
-			return;
+			layer->AbandonDevice();
+			layer->m_DeviceStatus = fault.empty() ? "Vulkan frame fault" : fault;
+			TN_ERROR("{}", layer->m_DeviceStatus);
+			return false;
 		}
 
-		if (!m_FrameError.empty())
+		if (!layer->m_RenderOk)
 		{
-			m_GpuStopped = true;
-			m_PresentedValid = false;
-			m_DeviceStatus = m_FrameError;
-			TN_ERROR("{}", m_DeviceStatus);
+			if (!layer->m_FrameError.empty() && layer->m_FrameError != layer->m_LoggedFrameError)
+			{
+				layer->m_LoggedFrameError = layer->m_FrameError;
+				layer->m_DeviceStatus = layer->m_FrameError;
+				TN_ERROR("{}", layer->m_FrameError);
+			}
+			return false;
 		}
+
+		layer->m_FrameError.clear();
+		layer->m_LoggedFrameError.clear();
+		layer->m_DeviceStatus = "Vulkan device acquired";
+		return true;
 	}
 
 	void EditorLayer::AbandonDevice()
 	{
 		// A fault inside the driver leaves the device unsafe to destroy.
 		m_DeviceAbandoned = true;
-		m_GpuStopped = true;
-		m_PresentedValid = false;
+		m_RenderOk = false;
 		m_Renderer.release();
 		m_Device.release();
 	}
@@ -228,18 +251,7 @@ namespace Tension::Editor
 		if (m_Interface == nullptr)
 			m_Interface = std::make_unique<EditorInterface>();
 
-		ViewportImage image;
-		const ViewportImage* shown = nullptr;
-		if (m_PresentedValid)
-		{
-			image.Rgba = m_Presented.data();
-			image.Width = m_PresentedWidth;
-			image.Height = m_PresentedHeight;
-			shown = &image;
-		}
-
-		m_Interface->DrawFrame(m_Session, *window, m_DeviceStatus, &m_Console, shown);
-		SubmitViewport();
+		m_Interface->DrawFrame(m_Session, *window, m_DeviceStatus, &m_Console, &EditorLayer::RenderViewport, this);
 	}
 
 } // namespace Tension::Editor

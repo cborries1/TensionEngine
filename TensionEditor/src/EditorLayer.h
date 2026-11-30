@@ -46,10 +46,11 @@ namespace Tension::Editor
 							   void* user);
 		static void AcquireJob(void* data);
 		static void SubmitJob(void* data);
+		static bool RenderViewport(void* user, std::uint32_t width, std::uint32_t height,
+								   std::vector<std::uint8_t>& rgba);
 
 		bool RunStartup();
 		void EnsureDevice();
-		void SubmitViewport();
 		void AbandonDevice();
 		void NoteScriptError();
 
@@ -58,17 +59,18 @@ namespace Tension::Editor
 		std::unique_ptr<GraphicsDevice> m_Device;
 		std::unique_ptr<Renderer> m_Renderer;
 		std::unique_ptr<class EditorInterface> m_Interface;
-		std::vector<std::uint8_t> m_Presented;
-		std::uint32_t m_PresentedWidth = 0;
-		std::uint32_t m_PresentedHeight = 0;
-		bool m_PresentedValid = false;
+		std::vector<std::uint8_t>* m_RenderTarget = nullptr;
+		std::uint32_t m_RenderWidth = 0;
+		std::uint32_t m_RenderHeight = 0;
+		bool m_RenderOk = false;
 		std::string m_DeviceStatus = "Vulkan device has not been queried";
 		std::string m_FrameError;
+		std::string m_LoggedFrameError;
+		std::string m_LoggedWorldError;
 		std::string m_NotedScriptError;
 		bool m_StartupDone = false;
 		bool m_AcquireAttempted = false;
 		bool m_DeviceAbandoned = false;
-		bool m_GpuStopped = false;
 	};
 
 } // namespace Tension::Editor
