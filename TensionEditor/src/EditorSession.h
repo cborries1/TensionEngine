@@ -64,6 +64,8 @@ namespace Tension::Editor
 
 		Entity CreateEntity(std::string tag);
 		Entity CreateShape(PrimitiveShape shape);
+		Entity CreateCamera();
+		Entity CreateLight();
 		Entity CreatePrefab(std::string name);
 		Entity DuplicateSelection();
 		bool Select(Entity entity);
@@ -107,6 +109,8 @@ namespace Tension::Editor
 		bool SetMesh(std::string assetPath);
 		bool SetPrimitive(PrimitiveComponent primitive);
 		bool RemoveMesh();
+		bool SetCamera(CameraComponent camera);
+		bool SetLight(DirectionalLightComponent light);
 		bool SetMaterial(MaterialComponent material);
 		bool RemoveMaterial();
 		bool SetGravity(Vector3 gravity);
@@ -180,6 +184,7 @@ namespace Tension::Editor
 		std::string UniquePrefabName(std::string base) const;
 		void CopyAuthored(Entity source, Entity destination);
 		bool RequireEdit();
+		void SyncPlayCamera();
 		bool RequireSelection();
 		void RememberSelection();
 		void RestoreSelection();

@@ -13,6 +13,7 @@ add_executable(TensionTests
 	Scene/SceneTests.cpp
 	Scene/SceneHierarchyTests.cpp
 	Scene/SceneDocumentTests.cpp
+	Scene/SceneViewTests.cpp
 	Scripting/SceneScriptTests.cpp
 	Renderer/TextureTests.cpp
 	Renderer/GltfImporterTests.cpp

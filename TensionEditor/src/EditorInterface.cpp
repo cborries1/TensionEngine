@@ -600,6 +600,10 @@ namespace Tension::Editor
 				session.CreateShape(PrimitiveShape::Sphere);
 			if (ImGui::MenuItem("Plane", nullptr, false, editing))
 				session.CreateShape(PrimitiveShape::Plane);
+			if (ImGui::MenuItem("Camera", nullptr, false, editing))
+				session.CreateCamera();
+			if (ImGui::MenuItem("Light", nullptr, false, editing))
+				session.CreateLight();
 			if (ImGui::MenuItem("Duplicate", nullptr, false,
 								editing && session.GetScene().IsAlive(session.GetSelection())))
 				session.DuplicateSelection();
@@ -855,6 +859,61 @@ namespace Tension::Editor
 				Vector3(glm::radians(degrees[0]), glm::radians(degrees[1]), glm::radians(degrees[2])));
 		}
 		DragVector("Scale", scene.GetScale(entity), [&session](Vector3 value) { session.SetScale(value); });
+
+		ImGui::Separator();
+		if (CameraComponent* camera = scene.TryGetComponent<CameraComponent>(entity))
+		{
+			float fieldOfViewDegrees = glm::degrees(camera->FieldOfView);
+			if (ImGui::DragFloat("Field of View", &fieldOfViewDegrees, 0.5f, 1.0f, 179.0f))
+			{
+				CameraComponent updated = *camera;
+				updated.FieldOfView = glm::radians(fieldOfViewDegrees);
+				session.SetCamera(updated);
+			}
+			float nearPlane = camera->NearPlane;
+			float farPlane = camera->FarPlane;
+			if (ImGui::DragFloat("Near", &nearPlane, 0.01f, 0.001f, 1000.0f))
+			{
+				CameraComponent updated = *camera;
+				updated.NearPlane = nearPlane;
+				session.SetCamera(updated);
+			}
+			if (ImGui::DragFloat("Far", &farPlane, 0.5f, 0.01f, 100000.0f))
+			{
+				CameraComponent updated = *camera;
+				updated.FarPlane = farPlane;
+				session.SetCamera(updated);
+			}
+			bool primary = camera->Primary;
+			if (ImGui::Checkbox("Primary Camera", &primary))
+			{
+				CameraComponent updated = *camera;
+				updated.Primary = primary;
+				session.SetCamera(updated);
+			}
+		}
+		else if (ImGui::Button("Add Camera"))
+			session.SetCamera({});
+
+		if (DirectionalLightComponent* light = scene.TryGetComponent<DirectionalLightComponent>(entity))
+		{
+			float color[3] = {light->Color.x, light->Color.y, light->Color.z};
+			float intensity = light->Intensity;
+			if (ImGui::ColorEdit3("Light Color", color))
+			{
+				DirectionalLightComponent updated = *light;
+				updated.Color = Vector3(color[0], color[1], color[2]);
+				session.SetLight(updated);
+			}
+			if (ImGui::DragFloat("Intensity", &intensity, 0.01f, 0.0f, 1000.0f))
+			{
+				DirectionalLightComponent updated = *light;
+				updated.Intensity = intensity;
+				session.SetLight(updated);
+			}
+		}
+		else if (ImGui::Button("Add Light"))
+			session.SetLight({});
 
 		ImGui::Separator();
 		if (PrimitiveComponent* primitive = scene.TryGetComponent<PrimitiveComponent>(entity))

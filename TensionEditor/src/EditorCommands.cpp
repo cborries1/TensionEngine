@@ -171,6 +171,16 @@ namespace Tension::Editor
 				return Done("ok " + Quote(session.GetScene().GetTag(entity)));
 			}
 
+			if (command == "create-camera" || command == "create-light")
+			{
+				if (tokens.size() != 1)
+					return Failed(command + " takes no arguments");
+				const Entity entity = command == "create-camera" ? session.CreateCamera() : session.CreateLight();
+				if (!entity)
+					return Failed(session.GetLastError());
+				return Done("ok " + Quote(session.GetScene().GetTag(entity)));
+			}
+
 			if (command == "create")
 			{
 				if (tokens.size() > 2)

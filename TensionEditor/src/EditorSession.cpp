@@ -4,6 +4,7 @@
 
 #include "Tension/Renderer/PbrMaterial.h"
 #include "Tension/Scene/SceneDocument.h"
+#include "Tension/Scene/SceneView.h"
 
 #include <algorithm>
 #include <cmath>
@@ -25,6 +26,13 @@ namespace Tension::Editor
 		bool Finite(Vector3 value)
 		{
 			return std::isfinite(value.x) && std::isfinite(value.y) && std::isfinite(value.z);
+		}
+
+		Quaternion LookRotation(Vector3 direction)
+		{
+			direction = SafeNormalize(direction, Vector3(0.0f, 0.0f, -1.0f));
+			const Vector3 up = std::abs(direction.y) > 0.9f ? Vector3(0.0f, 0.0f, 1.0f) : Vector3(0.0f, 1.0f, 0.0f);
+			return glm::quatLookAt(direction, up);
 		}
 
 		bool ReadText(const std::filesystem::path& path, std::string& text, std::string& error)
@@ -531,6 +539,57 @@ namespace Tension::Editor
 		if (shape == PrimitiveShape::Plane)
 			m_Scene.AddRigidBody(entity, BodyType::Static);
 
+		m_Viewport.Select(entity);
+		CommitEdit(before);
+		return entity;
+	}
+
+	Entity EditorSession::CreateCamera()
+	{
+		if (!RequireEdit())
+			return {};
+
+		const std::optional<EditorSnapshot> before = TakeUndoSnapshot();
+		const Entity entity = m_Scene.CreateEntity(AvailableTag("Camera"));
+		if (!entity)
+		{
+			Fail(m_Scene.GetLastScriptError().empty() ? "Camera was not created" : m_Scene.GetLastScriptError());
+			return {};
+		}
+
+		const Vector3 position(0.0f, 2.0f, 6.0f);
+		m_Scene.SetTranslation(entity, position);
+		m_Scene.SetRotationEuler(entity, glm::eulerAngles(LookRotation(-position)));
+		CameraComponent camera;
+		camera.Primary = true;
+		for (const Entity other : m_Scene.GetEntities())
+		{
+			if (other == entity)
+				continue;
+			if (CameraComponent* existing = m_Scene.TryGetComponent<CameraComponent>(other))
+				existing->Primary = false;
+		}
+		m_Scene.AddComponent(entity, camera);
+		m_Viewport.Select(entity);
+		CommitEdit(before);
+		return entity;
+	}
+
+	Entity EditorSession::CreateLight()
+	{
+		if (!RequireEdit())
+			return {};
+
+		const std::optional<EditorSnapshot> before = TakeUndoSnapshot();
+		const Entity entity = m_Scene.CreateEntity(AvailableTag("Light"));
+		if (!entity)
+		{
+			Fail(m_Scene.GetLastScriptError().empty() ? "Light was not created" : m_Scene.GetLastScriptError());
+			return {};
+		}
+
+		m_Scene.SetRotationEuler(entity, glm::eulerAngles(LookRotation(Vector3(-0.3f, -1.0f, -0.2f))));
+		m_Scene.AddComponent(entity, DirectionalLightComponent{});
 		m_Viewport.Select(entity);
 		CommitEdit(before);
 		return entity;
@@ -1207,6 +1266,43 @@ namespace Tension::Editor
 		return CommitEdit(before);
 	}
 
+	bool EditorSession::SetCamera(CameraComponent camera)
+	{
+		if (!RequireEdit() || !RequireSelection())
+			return false;
+		if (!(camera.FieldOfView > 0.0f) || camera.FieldOfView >= Pi || !(camera.NearPlane > 0.0f) ||
+			!(camera.FarPlane > camera.NearPlane) || !std::isfinite(camera.FieldOfView) ||
+			!std::isfinite(camera.NearPlane) || !std::isfinite(camera.FarPlane))
+			return Fail("Camera settings are invalid");
+
+		const std::optional<EditorSnapshot> before = TakeUndoSnapshot();
+		const Entity entity = m_Viewport.GetSelection();
+		if (camera.Primary)
+		{
+			for (const Entity other : m_Scene.GetEntities())
+			{
+				if (other == entity)
+					continue;
+				if (CameraComponent* existing = m_Scene.TryGetComponent<CameraComponent>(other))
+					existing->Primary = false;
+			}
+		}
+		m_Scene.AddComponent(entity, camera);
+		return CommitEdit(before);
+	}
+
+	bool EditorSession::SetLight(DirectionalLightComponent light)
+	{
+		if (!RequireEdit() || !RequireSelection())
+			return false;
+		if (!Finite(light.Color) || !Finite(light.Intensity) || light.Intensity < 0.0f)
+			return Fail("Light value is not finite");
+
+		const std::optional<EditorSnapshot> before = TakeUndoSnapshot();
+		m_Scene.AddComponent(m_Viewport.GetSelection(), std::move(light));
+		return CommitEdit(before);
+	}
+
 	bool EditorSession::SetMaterial(MaterialComponent material)
 	{
 		if (!RequireEdit() || !RequireSelection())
@@ -1355,9 +1451,30 @@ namespace Tension::Editor
 		return CommitEdit(before);
 	}
 
+	void EditorSession::SyncPlayCamera()
+	{
+		if (!m_Playing)
+		{
+			m_Viewport.ClearPlayCamera();
+			return;
+		}
+
+		const float height = static_cast<float>(m_Viewport.GetHeight());
+		const float aspect = height <= 0.0f ? 1.0f : static_cast<float>(m_Viewport.GetWidth()) / height;
+		Camera camera;
+		if (MakePlayCamera(m_Scene, aspect, camera))
+			m_Viewport.SetPlayCamera(camera);
+		else
+			m_Viewport.ClearPlayCamera();
+	}
+
 	RenderWorld EditorSession::BuildRenderWorld(std::string& error)
 	{
-		return m_Viewport.BuildRenderWorld(m_Scene, m_Meshes, error);
+		SyncPlayCamera();
+		RenderWorld world = m_Viewport.BuildRenderWorld(m_Scene, m_Meshes, error);
+		world.Sun = SceneDirectionalLight(m_Scene);
+		world.SceneCamera = m_Viewport.GetViewCamera();
+		return world;
 	}
 
 	bool EditorSession::ExportRuntime(const std::filesystem::path& directory,
@@ -1379,6 +1496,7 @@ namespace Tension::Editor
 
 	ViewportAction EditorSession::ApplyViewportPointer(const ViewportPointer& pointer)
 	{
+		SyncPlayCamera();
 		if (pointer.LeftPressed && m_UndoBatch == 0 && !m_Playing)
 			m_PointerBefore = TakeUndoSnapshot();
 

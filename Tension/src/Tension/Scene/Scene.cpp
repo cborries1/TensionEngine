@@ -1301,6 +1301,18 @@ namespace Tension
 	template const MeshComponent* Scene::TryGetComponent(Entity) const;
 	template void Scene::RemoveComponent<MeshComponent>(Entity);
 
+	template CameraComponent& Scene::AddComponent(Entity, CameraComponent);
+	template bool Scene::HasComponent<CameraComponent>(Entity) const;
+	template CameraComponent* Scene::TryGetComponent(Entity);
+	template const CameraComponent* Scene::TryGetComponent(Entity) const;
+	template void Scene::RemoveComponent<CameraComponent>(Entity);
+
+	template DirectionalLightComponent& Scene::AddComponent(Entity, DirectionalLightComponent);
+	template bool Scene::HasComponent<DirectionalLightComponent>(Entity) const;
+	template DirectionalLightComponent* Scene::TryGetComponent(Entity);
+	template const DirectionalLightComponent* Scene::TryGetComponent(Entity) const;
+	template void Scene::RemoveComponent<DirectionalLightComponent>(Entity);
+
 	template MaterialComponent& Scene::AddComponent(Entity, MaterialComponent);
 	template bool Scene::HasComponent<MaterialComponent>(Entity) const;
 	template MaterialComponent* Scene::TryGetComponent(Entity);

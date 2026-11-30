@@ -72,6 +72,18 @@ namespace Tension::Editor
 			return m_Camera;
 		}
 
+		// While set, the picture and pointer rays use this camera instead of the editor camera.
+		void SetPlayCamera(const Camera& camera);
+		void ClearPlayCamera();
+		bool HasPlayCamera() const
+		{
+			return m_PlayCamera.has_value();
+		}
+		const Camera& GetViewCamera() const
+		{
+			return m_PlayCamera.has_value() ? *m_PlayCamera : m_Camera;
+		}
+
 		Vector3 GetPivot() const
 		{
 			return m_Pivot;
@@ -117,6 +129,7 @@ namespace Tension::Editor
 		std::optional<Entity> PickEntity(const Scene& scene, MeshLibrary& meshes, const GizmoRay& ray) const;
 
 		Camera m_Camera;
+		std::optional<Camera> m_PlayCamera;
 		Entity m_Selection;
 		std::filesystem::path m_AssetRoot;
 		std::uint32_t m_Width = 1280;
