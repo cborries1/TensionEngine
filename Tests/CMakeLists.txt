@@ -7,6 +7,15 @@ add_executable(TensionTests
 	Platform/GraphicsDeviceTests.cpp
 	Audio/AudioDeviceTests.cpp
 	Scripting/ScriptHostTests.cpp
+	Renderer/TextureTests.cpp
+	Renderer/GltfImporterTests.cpp
+	Renderer/PbrBrdfTests.cpp
+	Renderer/ImageBasedLightTests.cpp
+	Renderer/ShadowMapTests.cpp
+	Renderer/SsaoTests.cpp
+	Renderer/HdrPipelineTests.cpp
+	Renderer/MeshGizmoTests.cpp
+	Renderer/RendererTests.cpp
 )
 
 target_link_libraries(TensionTests PRIVATE Tension doctest)

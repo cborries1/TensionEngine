@@ -1,6 +1,10 @@
 #pragma once
 
+#include "Tension/Renderer/RenderWorld.h"
+
 #include <memory>
+#include <string>
+#include <string_view>
 
 namespace Tension
 {
@@ -12,6 +16,8 @@ namespace Tension
 
 	// Owns an NVRHI device for one graphics API.
 	// Create constructs the owner only. It does not create a Vulkan instance or device.
+	// TryAcquire creates one when a Vulkan physical device is available.
+	// PBR draws go through ExecutePbrFrame and do not run until the device is acquired.
 	class GraphicsDevice
 	{
 	public:
@@ -19,6 +25,11 @@ namespace Tension
 
 		virtual GraphicsApi GetApi() const = 0;
 		virtual bool IsAcquired() const = 0;
+		virtual bool TryAcquire() = 0;
+		virtual std::string_view AcquireError() const = 0;
+		virtual bool CompilePbrShaders(std::string& error) = 0;
+		virtual GpuSubmitStatus ExecutePbrFrame(const RenderWorld& world, const PreparedFrame& frame,
+												std::string& error) = 0;
 
 		static std::unique_ptr<GraphicsDevice> Create(GraphicsApi api);
 	};

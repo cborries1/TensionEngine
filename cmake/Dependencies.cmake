@@ -70,7 +70,42 @@ FetchContent_Declare(
 	GIT_SHALLOW TRUE
 )
 
-FetchContent_MakeAvailable(glfw glm nvrhi miniaudio lua)
+# cgltf and stb are single-header libraries. SOURCE_SUBDIR points at a directory
+# that does not exist so FetchContent downloads them without adding a project.
+FetchContent_Declare(
+	cgltf
+	GIT_REPOSITORY https://github.com/jkuhlmann/cgltf.git
+	GIT_TAG v1.15
+	GIT_SHALLOW TRUE
+	SOURCE_SUBDIR do-not-add
+)
+
+FetchContent_Declare(
+	stb
+	GIT_REPOSITORY https://github.com/nothings/stb.git
+	GIT_TAG 6b5799bae8a1fe3792691ef4b72ae26434c3e799
+	GIT_SHALLOW FALSE
+	SOURCE_SUBDIR do-not-add
+)
+
+set(GLSLANG_TESTS OFF CACHE BOOL "" FORCE)
+set(GLSLANG_ENABLE_INSTALL OFF CACHE BOOL "" FORCE)
+set(ENABLE_GLSLANG_BINARIES OFF CACHE BOOL "" FORCE)
+set(ENABLE_SPVREMAPPER OFF CACHE BOOL "" FORCE)
+set(ENABLE_OPT OFF CACHE BOOL "" FORCE)
+set(ENABLE_HLSL OFF CACHE BOOL "" FORCE)
+set(ENABLE_CTEST OFF CACHE BOOL "" FORCE)
+set(BUILD_EXTERNAL OFF CACHE BOOL "" FORCE)
+set(ENABLE_GLSLANG_JS OFF CACHE BOOL "" FORCE)
+
+FetchContent_Declare(
+	glslang
+	GIT_REPOSITORY https://github.com/KhronosGroup/glslang.git
+	GIT_TAG vulkan-sdk-1.4.363.0
+	GIT_SHALLOW TRUE
+)
+
+FetchContent_MakeAvailable(glfw glm nvrhi miniaudio lua cgltf stb glslang)
 
 if(TENSION_BUILD_TESTS)
 	FetchContent_MakeAvailable(doctest)
