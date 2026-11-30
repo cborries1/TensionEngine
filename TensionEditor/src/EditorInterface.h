@@ -33,7 +33,7 @@ namespace Tension::Editor
 	using ViewportRenderer = bool (*)(void* user, std::uint32_t width, std::uint32_t height,
 									  std::vector<std::uint8_t>& rgba);
 
-	// Docked panels for the editor window: hierarchy, viewport, inspector, asset browser, and console.
+	// Docked editor: toolbar, hierarchy, viewport, inspector, asset browser, and console.
 	// Draw is one frame of panels and is usable without a window. DrawFrame also reads the window,
 	// rasterizes the panels, and presents them.
 	// When renderer returns a frame, the viewport shows that image. Otherwise it shows the CPU picture.
@@ -82,6 +82,7 @@ namespace Tension::Editor
 		};
 
 		void DrawDock(EditorSession& session);
+		void DrawToolbar(EditorSession& session);
 		void DrawHierarchy(EditorSession& session);
 		void DrawHierarchyNode(EditorSession& session, Entity entity);
 		void DrawViewport(EditorSession& session);
