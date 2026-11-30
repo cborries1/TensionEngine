@@ -119,6 +119,8 @@ jobs:
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@v4
+
       - uses: actions/download-artifact@v4
         with:
           path: dist
@@ -135,10 +137,19 @@ jobs:
           - Windows: download `TensionEditor-windows-x64.zip`, extract it, and double-click `TensionEditor.exe`. `vulkan-1.dll` is in the same folder. The program opens the editor window and does not open a console.
           - Linux: download `TensionEditor-linux-x64.zip`, extract it, and double-click `TensionEditor.desktop`.
           EOF
-          gh release delete tension-editor --yes --cleanup-tag || true
-          gh release create tension-editor \
-            --target "${{ github.sha }}" \
-            --title "Tension Editor" \
-            --notes-file release-notes.md \
-            dist/TensionEditor-windows-x64/TensionEditor-windows-x64.zip \
-            dist/TensionEditor-linux-x64/TensionEditor-linux-x64.zip
+          repo="${{ github.repository }}"
+          windows_zip="dist/TensionEditor-windows-x64/TensionEditor-windows-x64.zip"
+          linux_zip="dist/TensionEditor-linux-x64/TensionEditor-linux-x64.zip"
+          if gh release view tension-editor --repo "$repo" >/dev/null 2>&1; then
+            gh release upload tension-editor --repo "$repo" --clobber "$windows_zip" "$linux_zip"
+            gh release edit tension-editor --repo "$repo" \
+              --target "${{ github.sha }}" \
+              --title "Tension Editor" \
+              --notes-file release-notes.md
+          else
+            gh release create tension-editor --repo "$repo" \
+              --target "${{ github.sha }}" \
+              --title "Tension Editor" \
+              --notes-file release-notes.md \
+              "$windows_zip" "$linux_zip"
+          fi
