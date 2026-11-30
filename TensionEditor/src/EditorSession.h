@@ -62,6 +62,7 @@ namespace Tension::Editor
 		void SetViewportSize(std::uint32_t width, std::uint32_t height);
 
 		Entity CreateEntity(std::string tag);
+		Entity CreateShape(PrimitiveShape shape);
 		Entity CreatePrefab(std::string name);
 		Entity DuplicateSelection();
 		bool Select(Entity entity);
@@ -94,6 +95,7 @@ namespace Tension::Editor
 		bool SetScriptName(std::string name);
 		bool RemoveScript();
 		bool SetMesh(std::string assetPath);
+		bool SetPrimitive(PrimitiveComponent primitive);
 		bool RemoveMesh();
 		bool SetMaterial(MaterialComponent material);
 		bool RemoveMaterial();

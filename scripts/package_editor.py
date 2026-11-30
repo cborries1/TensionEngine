@@ -274,6 +274,8 @@ def smoke_headless(executable: Path) -> None:
     )
     if completed.returncode != 0:
         raise SystemExit(f"{executable.name} --headless --frames 1 exited {completed.returncode}")
+    log_path = executable.parent / f"{executable.stem}.log"
+    log_path.unlink(missing_ok=True)
 
 
 def stage(executable: Path, destination: Path, vulkan_loader: Path | None) -> None:

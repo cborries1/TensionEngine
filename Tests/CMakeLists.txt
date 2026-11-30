@@ -23,6 +23,7 @@ add_executable(TensionTests
 	Renderer/MeshGizmoTests.cpp
 	Renderer/CameraTests.cpp
 	Renderer/MeshLibraryTests.cpp
+	Renderer/PrimitiveMeshTests.cpp
 	Renderer/RendererTests.cpp
 	Editor/EditorSessionTests.cpp
 	Editor/EditorInterfaceTests.cpp

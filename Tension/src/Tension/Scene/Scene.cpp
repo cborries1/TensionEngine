@@ -1106,6 +1106,12 @@ namespace Tension
 	template const ScriptComponent* Scene::TryGetComponent(Entity) const;
 	template void Scene::RemoveComponent<ScriptComponent>(Entity);
 
+	template PrimitiveComponent& Scene::AddComponent(Entity, PrimitiveComponent);
+	template bool Scene::HasComponent<PrimitiveComponent>(Entity) const;
+	template PrimitiveComponent* Scene::TryGetComponent(Entity);
+	template const PrimitiveComponent* Scene::TryGetComponent(Entity) const;
+	template void Scene::RemoveComponent<PrimitiveComponent>(Entity);
+
 	template MeshComponent& Scene::AddComponent(Entity, MeshComponent);
 	template bool Scene::HasComponent<MeshComponent>(Entity) const;
 	template MeshComponent* Scene::TryGetComponent(Entity);

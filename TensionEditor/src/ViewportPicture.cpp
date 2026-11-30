@@ -357,7 +357,8 @@ namespace Tension::Editor
 
 		for (const Entity entity : scene.GetEntities())
 		{
-			if (scene.IsPrefab(entity) || HasDrawableMesh(scene, entity))
+			if (scene.IsPrefab(entity) || HasDrawableMesh(scene, entity) ||
+				scene.HasComponent<PrimitiveComponent>(entity))
 				continue;
 			const TransformComponent* transform = scene.TryGetComponent<TransformComponent>(entity);
 			if (transform == nullptr)

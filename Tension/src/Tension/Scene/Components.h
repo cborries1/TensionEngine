@@ -100,6 +100,23 @@ namespace Tension
 		std::string Source;
 	};
 
+	enum class PrimitiveShape : std::uint8_t
+	{
+		Cube = 0,
+		Sphere,
+		Plane
+	};
+
+	// A generated mesh. Size is the full width, height, and depth of a cube or plane.
+	// A sphere uses Size.x as its diameter. The shape is centered on the entity origin.
+	struct PrimitiveComponent
+	{
+		static constexpr std::string_view TypeName = "Primitive";
+
+		PrimitiveShape Shape = PrimitiveShape::Cube;
+		Vector3 Size{1.0f, 1.0f, 1.0f};
+	};
+
 	// Path of a glTF or GLB asset. Relative paths are resolved from the scene file's directory.
 	// An empty path means the entity has no mesh.
 	struct MeshComponent

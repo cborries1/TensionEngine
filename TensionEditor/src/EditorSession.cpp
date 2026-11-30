@@ -438,6 +438,47 @@ namespace Tension::Editor
 		return entity;
 	}
 
+	Entity EditorSession::CreateShape(PrimitiveShape shape)
+	{
+		if (!RequireEdit())
+			return {};
+
+		const char* tag = "Cube";
+		if (shape == PrimitiveShape::Sphere)
+			tag = "Sphere";
+		else if (shape == PrimitiveShape::Plane)
+			tag = "Plane";
+
+		const std::optional<EditorSnapshot> before = TakeUndoSnapshot();
+		const Entity entity = m_Scene.CreateEntity(tag);
+		if (!entity)
+		{
+			Fail(m_Scene.GetLastScriptError().empty() ? "Shape was not created" : m_Scene.GetLastScriptError());
+			return {};
+		}
+
+		PrimitiveComponent primitive;
+		primitive.Shape = shape;
+		primitive.Size = shape == PrimitiveShape::Plane ? Vector3(4.0f, 0.0f, 4.0f) : Vector3(1.0f);
+		m_Scene.AddComponent(entity, primitive);
+		if (shape == PrimitiveShape::Sphere)
+			m_Scene.SetSphereCollider(entity, SphereColliderComponent{});
+		else if (shape == PrimitiveShape::Plane)
+		{
+			BoxColliderComponent box;
+			box.HalfExtents = Vector3(2.0f, 0.05f, 2.0f);
+			box.Offset = Vector3(0.0f, -0.05f, 0.0f);
+			m_Scene.SetBoxCollider(entity, box);
+			m_Scene.AddRigidBody(entity, BodyType::Static);
+		}
+		else
+			m_Scene.SetBoxCollider(entity, BoxColliderComponent{});
+
+		m_Viewport.Select(entity);
+		CommitEdit(before);
+		return entity;
+	}
+
 	Entity EditorSession::DuplicateSelection()
 	{
 		if (!RequireEdit() || !RequireSelection())
@@ -850,6 +891,18 @@ namespace Tension::Editor
 		if (std::filesystem::exists(path, error))
 			return path;
 		return {};
+	}
+
+	bool EditorSession::SetPrimitive(PrimitiveComponent primitive)
+	{
+		if (!RequireEdit() || !RequireSelection())
+			return false;
+		if (!Finite(primitive.Size))
+			return Fail("Primitive size is not finite");
+
+		const std::optional<EditorSnapshot> before = TakeUndoSnapshot();
+		m_Scene.AddComponent(m_Viewport.GetSelection(), primitive);
+		return CommitEdit(before);
 	}
 
 	bool EditorSession::SetMesh(std::string assetPath)

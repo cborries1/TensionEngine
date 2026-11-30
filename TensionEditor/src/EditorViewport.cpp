@@ -422,9 +422,23 @@ namespace Tension::Editor
 			if (scene.IsPrefab(entity))
 				continue;
 
+			const MaterialComponent* material = scene.TryGetComponent<MaterialComponent>(entity);
+			const PrimitiveComponent* primitive = scene.TryGetComponent<PrimitiveComponent>(entity);
 			const MeshComponent* meshComponent = scene.TryGetComponent<MeshComponent>(entity);
-			if (meshComponent == nullptr || meshComponent->AssetPath.empty())
+			if ((meshComponent == nullptr || meshComponent->AssetPath.empty()) && primitive == nullptr)
 				continue;
+			if (primitive != nullptr && (meshComponent == nullptr || meshComponent->AssetPath.empty()))
+			{
+				const TransformComponent* transform = scene.TryGetComponent<TransformComponent>(entity);
+				if (transform == nullptr)
+					continue;
+
+				RenderInstance instance;
+				instance.Geometry = meshes.Shape(*primitive, material);
+				instance.Transform = transform->GetMatrix();
+				world.Instances.push_back(instance);
+				continue;
+			}
 
 			const TransformComponent* transform = scene.TryGetComponent<TransformComponent>(entity);
 			if (transform == nullptr)
@@ -438,7 +452,6 @@ namespace Tension::Editor
 			}
 
 			std::string importError;
-			const MaterialComponent* material = scene.TryGetComponent<MaterialComponent>(entity);
 			const Mesh* geometry = material != nullptr ? meshes.LoadWithMaterial(resolved, *material, importError)
 													   : meshes.Load(resolved, importError);
 			if (geometry == nullptr)
