@@ -778,9 +778,12 @@ namespace Tension::Editor
 		session.SetViewportSize(static_cast<std::uint32_t>(pictureWidth), static_cast<std::uint32_t>(pictureHeight));
 		std::string worldError;
 		const RenderWorld world = session.BuildRenderWorld(worldError);
-		const bool vulkan = m_VulkanImage != nullptr && m_VulkanImage->Rgba != nullptr &&
-							m_VulkanImage->Width == static_cast<std::uint32_t>(pictureWidth) &&
-							m_VulkanImage->Height == static_cast<std::uint32_t>(pictureHeight);
+		const auto frameWidth = static_cast<std::uint32_t>(pictureWidth);
+		const auto frameHeight = static_cast<std::uint32_t>(pictureHeight);
+		std::vector<std::uint8_t> rendered;
+		const bool submitted = m_Renderer != nullptr && m_Renderer(m_RendererUser, frameWidth, frameHeight, rendered);
+		const std::size_t frameBytes = static_cast<std::size_t>(frameWidth) * frameHeight * 4;
+		const bool vulkan = submitted && rendered.size() == frameBytes;
 		int rasterWidth = pictureWidth;
 		int rasterHeight = pictureHeight;
 		if (!vulkan)
@@ -790,18 +793,10 @@ namespace Tension::Editor
 		m_PictureTexture.Width = static_cast<std::uint32_t>(rasterWidth);
 		m_PictureTexture.Height = static_cast<std::uint32_t>(rasterHeight);
 		const Bounds selection = session.SelectionBounds();
-		if (vulkan)
-		{
-			std::memcpy(m_Picture.data(), m_VulkanImage->Rgba, m_Picture.size());
-			ViewportPicture::DrawOverlay(session.GetViewport(), session.GetScene(), m_Picture.data(),
-										 m_PictureTexture.Width, m_PictureTexture.Height, world.Instances.empty(),
-										 &selection);
-		}
-		else
-		{
-			ViewportPicture::Draw(session.GetViewport(), session.GetScene(), world, m_Picture.data(),
-								  m_PictureTexture.Width, m_PictureTexture.Height, &selection);
-		}
+		m_RendererPicture = vulkan;
+		ViewportPicture::Compose(session.GetViewport(), session.GetScene(), world, m_Picture.data(),
+								 m_PictureTexture.Width, m_PictureTexture.Height, &selection,
+								 vulkan ? rendered.data() : nullptr);
 		if (session.IsPlaying())
 			ImGui::TextUnformatted("Playing. Scripts and physics are running. Stop restores the edited scene.");
 		ImGui::Image(ToTextureId(&m_PictureTexture),
@@ -1163,7 +1158,7 @@ namespace Tension::Editor
 			session.GetScenePath().empty() ? "Untitled" : session.GetScenePath().filename().string();
 		ImGui::Text("%s%s", sceneName.c_str(), session.IsDirty() ? " *" : "");
 		ImGui::SameLine();
-		ImGui::TextUnformatted(m_VulkanImage != nullptr ? "Vulkan viewport" : "CPU viewport");
+		ImGui::TextUnformatted(m_RendererPicture ? "Vulkan viewport" : "CPU viewport");
 		ImGui::SameLine();
 		ImGui::TextUnformatted(deviceStatus.data(), deviceStatus.data() + deviceStatus.size());
 		if (!session.GetLastError().empty())
@@ -1631,11 +1626,13 @@ namespace Tension::Editor
 	}
 
 	void EditorInterface::Draw(EditorSession& session, std::string_view deviceStatus, EditorConsole* console,
-							   const ViewportImage* vulkanImage)
+							   ViewportRenderer renderer, void* rendererUser)
 	{
 		ImGui::SetCurrentContext(static_cast<ImGuiContext*>(m_Context));
 		m_Console = console;
-		m_VulkanImage = vulkanImage;
+		m_Renderer = renderer;
+		m_RendererUser = rendererUser;
+		m_RendererPicture = false;
 		if (ImGui::IsMouseClicked(ImGuiMouseButton_Left))
 			session.BeginCoalesce();
 
@@ -1657,7 +1654,7 @@ namespace Tension::Editor
 	}
 
 	void EditorInterface::DrawFrame(EditorSession& session, Window& window, std::string_view deviceStatus,
-									EditorConsole* console, const ViewportImage* vulkanImage)
+									EditorConsole* console, ViewportRenderer renderer, void* rendererUser)
 	{
 		ImGui::SetCurrentContext(static_cast<ImGuiContext*>(m_Context));
 		if (window.GetLogicalWidth() == 0 || window.GetLogicalHeight() == 0 || window.GetWidth() == 0 ||
@@ -1716,7 +1713,7 @@ namespace Tension::Editor
 		window.SetTitle(title);
 
 		ImGui::NewFrame();
-		Draw(session, deviceStatus, console, vulkanImage);
+		Draw(session, deviceStatus, console, renderer, rendererUser);
 		ImGui::Render();
 
 		const auto pixels = static_cast<std::size_t>(window.GetWidth()) * static_cast<std::size_t>(window.GetHeight());

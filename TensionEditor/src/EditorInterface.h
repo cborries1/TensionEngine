@@ -26,17 +26,15 @@ namespace Tension::Editor
 		File
 	};
 
-	// Tonemapped Vulkan image for the viewport. Null means the CPU picture is used.
-	struct ViewportImage
-	{
-		const std::uint8_t* Rgba = nullptr;
-		std::uint32_t Width = 0;
-		std::uint32_t Height = 0;
-	};
+	// Fills rgba with a tightly packed, top-left RGBA image of the viewport.
+	// Returns true when the engine renderer submitted that frame. A false return uses the CPU picture.
+	using ViewportRenderer = bool (*)(void* user, std::uint32_t width, std::uint32_t height,
+									  std::vector<std::uint8_t>& rgba);
 
 	// Docked panels for the editor window: hierarchy, viewport, inspector, asset browser, and console.
 	// Draw is one frame of panels and is usable without a window. DrawFrame also reads the window,
 	// rasterizes the panels, and presents them.
+	// When renderer returns a frame, the viewport shows that image. Otherwise it shows the CPU picture.
 	class EditorInterface
 	{
 	public:
@@ -47,9 +45,10 @@ namespace Tension::Editor
 		EditorInterface& operator=(const EditorInterface&) = delete;
 
 		void Draw(EditorSession& session, std::string_view deviceStatus, EditorConsole* console = nullptr,
-				  const ViewportImage* vulkanImage = nullptr);
+				  ViewportRenderer renderer = nullptr, void* rendererUser = nullptr);
 		void DrawFrame(EditorSession& session, Window& window, std::string_view deviceStatus,
-					   EditorConsole* console = nullptr, const ViewportImage* vulkanImage = nullptr);
+					   EditorConsole* console = nullptr, ViewportRenderer renderer = nullptr,
+					   void* rendererUser = nullptr);
 
 	private:
 		enum class FilePrompt
@@ -115,7 +114,9 @@ namespace Tension::Editor
 		std::string m_AssetFilter;
 		bool m_Dragging = false;
 		bool m_DockBuilt = false;
-		const ViewportImage* m_VulkanImage = nullptr;
+		bool m_RendererPicture = false;
+		ViewportRenderer m_Renderer = nullptr;
+		void* m_RendererUser = nullptr;
 		EditorConsole* m_Console = nullptr;
 		std::filesystem::path m_AssetRoot;
 		std::filesystem::path m_AssetDirectory;

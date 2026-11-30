@@ -12,6 +12,8 @@
 #include <imgui_internal.h>
 
 #include <cstdint>
+#include <filesystem>
+#include <fstream>
 #include <vector>
 
 namespace
@@ -22,6 +24,121 @@ namespace
 		return pixel[0] == Tension::Editor::ViewportPicture::ClearR &&
 			   pixel[1] == Tension::Editor::ViewportPicture::ClearG &&
 			   pixel[2] == Tension::Editor::ViewportPicture::ClearB;
+	}
+
+	bool TextureContains(ImTextureID id, std::uint8_t red, std::uint8_t green, std::uint8_t blue)
+	{
+		if (id == 0)
+			return false;
+
+		const auto* texture = reinterpret_cast<const Tension::Editor::GuiTexture*>(static_cast<std::uintptr_t>(id));
+		if (texture == nullptr || texture->Rgba == nullptr || texture->Width == 0 || texture->Height == 0)
+			return false;
+
+		const std::size_t count = static_cast<std::size_t>(texture->Width) * texture->Height;
+		for (std::size_t index = 0; index < count; ++index)
+		{
+			const std::uint8_t* pixel = texture->Rgba + index * 4;
+			if (pixel[0] == red && pixel[1] == green && pixel[2] == blue)
+				return true;
+		}
+		return false;
+	}
+
+	bool DrawDataContains(std::uint8_t red, std::uint8_t green, std::uint8_t blue)
+	{
+		const ImDrawData* data = ImGui::GetDrawData();
+		if (data == nullptr)
+			return false;
+
+		for (int listIndex = 0; listIndex < data->CmdListsCount; ++listIndex)
+		{
+			const ImDrawList* list = data->CmdLists[listIndex];
+			for (const ImDrawCmd& command : list->CmdBuffer)
+			{
+				if (command.UserCallback != nullptr)
+					continue;
+				if (TextureContains(command.TextureId, red, green, blue))
+					return true;
+			}
+		}
+		return false;
+	}
+
+	std::filesystem::path WriteTriangle(const std::filesystem::path& directory)
+	{
+		std::filesystem::create_directories(directory);
+		const float positions[] = {0.0f, 0.0f, 0.0f, 1.0f, 0.0f, 0.0f, 0.0f, 1.0f, 0.0f};
+		const std::uint16_t indices[] = {0, 1, 2};
+		{
+			std::ofstream bin(directory / "triangle.bin", std::ios::binary);
+			bin.write(reinterpret_cast<const char*>(positions), sizeof(positions));
+			bin.write(reinterpret_cast<const char*>(indices), sizeof(indices));
+		}
+
+		std::ofstream gltf(directory / "triangle.gltf");
+		gltf << R"({
+			"asset":{"version":"2.0"},
+			"scenes":[{"nodes":[0]}],
+			"nodes":[{"mesh":0}],
+			"meshes":[{"name":"Triangle","primitives":[{"attributes":{"POSITION":0},"indices":1,"material":0}]}],
+			"materials":[{"name":"Paint","pbrMetallicRoughness":{"baseColorFactor":[0.2,0.3,0.4,1],"metallicFactor":0.1,"roughnessFactor":0.9}}],
+			"accessors":[
+				{"bufferView":0,"componentType":5126,"count":3,"type":"VEC3"},
+				{"bufferView":1,"componentType":5123,"count":3,"type":"SCALAR"}
+			],
+			"bufferViews":[
+				{"buffer":0,"byteOffset":0,"byteLength":36},
+				{"buffer":0,"byteOffset":36,"byteLength":6}
+			],
+			"buffers":[{"uri":"triangle.bin","byteLength":42}]
+		})";
+		return directory / "triangle.gltf";
+	}
+
+	struct RendererProbe
+	{
+		Tension::Editor::EditorSession* Session = nullptr;
+		bool Called = false;
+		bool HasMesh = false;
+		float LightRed = -1.0f;
+		float LightIntensity = -1.0f;
+		std::uint32_t Width = 0;
+		std::uint32_t Height = 0;
+	};
+
+	bool RenderViewportProbe(void* user, std::uint32_t width, std::uint32_t height, std::vector<std::uint8_t>& rgba)
+	{
+		auto* probe = static_cast<RendererProbe*>(user);
+		probe->Called = true;
+		probe->Width = width;
+		probe->Height = height;
+		std::string error;
+		const Tension::RenderWorld world = probe->Session->BuildRenderWorld(error);
+		probe->LightRed = world.Sun.Color.x;
+		probe->LightIntensity = world.Sun.Intensity;
+		probe->HasMesh = error.empty() && world.Instances.size() == 1 && world.Instances[0].Geometry != nullptr &&
+						 !world.Instances[0].Geometry->Primitives.empty() &&
+						 world.Instances[0].Geometry->Primitives[0].Indices.size() >= 3 && world.Width == width &&
+						 world.Height == height;
+		rgba.assign(static_cast<std::size_t>(width) * height * 4, 255);
+		for (std::size_t index = 0; index < rgba.size(); index += 4)
+		{
+			rgba[index] = 210;
+			rgba[index + 1] = 25;
+			rgba[index + 2] = 140;
+		}
+		return true;
+	}
+
+	bool RefuseViewport(void* user, std::uint32_t width, std::uint32_t height, std::vector<std::uint8_t>& rgba)
+	{
+		(void)width;
+		(void)height;
+		(void)rgba;
+		auto* called = static_cast<bool*>(user);
+		*called = true;
+		return false;
 	}
 
 } // namespace
@@ -282,6 +399,85 @@ TEST_CASE("The editor window builds, saves, and plays a scene")
 	const Tension::RigidBodyComponent* body = loaded.GetScene().TryGetComponent<Tension::RigidBodyComponent>(cube);
 	REQUIRE(body != nullptr);
 	CHECK(body->Type == Tension::BodyType::Dynamic);
+}
+
+TEST_CASE("Viewport picture keeps a renderer image and falls back without one")
+{
+	Tension::Editor::EditorViewport viewport;
+	viewport.SetSize(8, 8);
+	Tension::Scene scene;
+	Tension::Mesh mesh;
+	Tension::MeshPrimitive primitive;
+	primitive.Indices = {0, 1, 2};
+	mesh.Primitives.push_back(std::move(primitive));
+	Tension::RenderWorld world;
+	Tension::RenderInstance instance;
+	instance.Geometry = &mesh;
+	instance.Transform = Tension::Mat4(1.0f);
+	world.Instances.push_back(instance);
+
+	std::vector<std::uint8_t> rendered(8 * 8 * 4, 255);
+	for (std::size_t index = 0; index < rendered.size(); index += 4)
+	{
+		rendered[index] = 210;
+		rendered[index + 1] = 25;
+		rendered[index + 2] = 140;
+	}
+	std::vector<std::uint8_t> pixels(rendered.size(), 0);
+	Tension::Editor::ViewportPicture::Compose(viewport, scene, world, pixels.data(), 8, 8, nullptr, rendered.data());
+	CHECK(pixels[0] == 210);
+	CHECK(pixels[1] == 25);
+	CHECK(pixels[2] == 140);
+
+	Tension::Editor::ViewportPicture::Compose(viewport, scene, world, pixels.data(), 8, 8, nullptr, nullptr);
+	CHECK(PixelIsClear(pixels.data()));
+}
+
+TEST_CASE("Editor viewport shows the renderer image for an imported mesh and light")
+{
+	const std::filesystem::path directory = std::filesystem::temp_directory_path() / "tension-editor-vulkan-viewport";
+	std::filesystem::remove_all(directory);
+	WriteTriangle(directory);
+
+	Tension::Editor::EditorSession session;
+	session.SetAssetRoot(directory);
+	const Tension::Entity light = session.CreateLight();
+	REQUIRE(light);
+	Tension::DirectionalLightComponent red;
+	red.Color = {1.0f, 0.0f, 0.0f};
+	red.Intensity = 4.0f;
+	CHECK(session.SetLight(red));
+	const Tension::Entity mesh = session.PlaceMesh("triangle.gltf");
+	REQUIRE(mesh);
+
+	RendererProbe probe;
+	probe.Session = &session;
+	Tension::Editor::EditorInterface interface;
+	ImGui::GetIO().DisplaySize = ImVec2(1440.0f, 900.0f);
+	ImGui::NewFrame();
+	interface.Draw(session, "Vulkan device acquired");
+	ImGui::Render();
+
+	ImGui::NewFrame();
+	interface.Draw(session, "Vulkan device acquired", nullptr, RenderViewportProbe, &probe);
+	ImGui::Render();
+
+	CHECK(probe.Called);
+	CHECK(probe.Width > 32);
+	CHECK(probe.Height > 32);
+	CHECK(probe.HasMesh);
+	CHECK(probe.LightRed == doctest::Approx(1.0f));
+	CHECK(probe.LightIntensity == doctest::Approx(4.0f));
+	CHECK(DrawDataContains(210, 25, 140));
+
+	bool refused = false;
+	ImGui::NewFrame();
+	interface.Draw(session, "Vulkan frame failed", nullptr, RefuseViewport, &refused);
+	ImGui::Render();
+	CHECK(refused);
+	CHECK_FALSE(DrawDataContains(210, 25, 140));
+	CHECK(DrawDataContains(Tension::Editor::ViewportPicture::ClearR, Tension::Editor::ViewportPicture::ClearG,
+						   Tension::Editor::ViewportPicture::ClearB));
 }
 
 TEST_CASE("Editor interface builds the hierarchy, viewport, and inspector")

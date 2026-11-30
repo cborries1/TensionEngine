@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstring>
 #include <vector>
 
 #if defined(__GNUC__) && !defined(__clang__)
@@ -471,6 +472,23 @@ namespace Tension::Editor
 		if (selection != nullptr && camera.IsValid())
 			DrawSelection(camera, *selection, rgba, depth, width, height);
 		DrawGizmo(viewport, scene, rgba, depth, width, height);
+	}
+
+	void ViewportPicture::Compose(const EditorViewport& viewport, const Scene& scene, const RenderWorld& world,
+								  std::uint8_t* rgba, std::uint32_t width, std::uint32_t height,
+								  const Bounds* selection, const std::uint8_t* rendererImage)
+	{
+		if (rgba == nullptr || width == 0 || height == 0)
+			return;
+
+		if (rendererImage != nullptr)
+		{
+			std::memcpy(rgba, rendererImage, static_cast<std::size_t>(width) * height * 4);
+			DrawOverlay(viewport, scene, rgba, width, height, world.Instances.empty(), selection);
+			return;
+		}
+
+		Draw(viewport, scene, world, rgba, width, height, selection);
 	}
 
 	void ViewportPicture::DrawOverlay(const EditorViewport& viewport, const Scene& scene, std::uint8_t* rgba,
