@@ -95,10 +95,13 @@ namespace Tension::Editor
 		bool SetTrigger(bool trigger);
 		bool RemoveRigidBody();
 		bool RemoveColliders();
-		bool SetScript(std::string source);
+		// name replaces the script name when set. An empty optional keeps the current name.
+		bool SetScript(std::string source, std::optional<std::string> name = std::nullopt);
 		bool SetScriptName(std::string name);
 		bool SetScriptFile(const std::filesystem::path& path);
 		bool RemoveScript();
+		// Assigns a .gltf, .glb, or .lua file to the selection. One unchanged assign is not an undo step.
+		bool AssignAsset(const std::filesystem::path& path);
 		Entity PlaceMesh(const std::filesystem::path& path);
 		Entity PlaceScript(const std::filesystem::path& path);
 		bool SetMesh(std::string assetPath);
@@ -166,6 +169,7 @@ namespace Tension::Editor
 		void PushUndo(EditorSnapshot snapshot);
 		void RememberSaved();
 		bool MatchesSaved() const;
+		bool DocumentMatches(const EditorSnapshot& snapshot) const;
 		// Resizes the collider that matches the shape. A new shape adds that collider.
 		// Changing the shape replaces the previous shape collider and keeps its friction, restitution, and trigger.
 		// A collider the user removed is left removed.
