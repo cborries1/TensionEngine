@@ -24,6 +24,7 @@ namespace Tension::Editor
 		Mesh,
 		Script,
 		Environment,
+		Sound,
 		File
 	};
 
@@ -60,7 +61,8 @@ namespace Tension::Editor
 			SaveScene,
 			ExportGame,
 			ImportMesh,
-			ImportEnvironment
+			ImportEnvironment,
+			ImportSound
 		};
 
 		// Text the inspector keeps while that widget is being edited.

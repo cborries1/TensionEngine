@@ -509,6 +509,15 @@ namespace Tension::Editor
 				return Require(session.SetExposure(exposure), session);
 			}
 
+			if (command == "set-sound")
+			{
+				if (tokens.size() != 2)
+					return Failed("set-sound expects a path");
+				Tension::SoundComponent sound;
+				sound.AssetPath = tokens[1];
+				return Require(session.SetSound(std::move(sound)), session);
+			}
+
 			if (command == "save" || command == "load")
 			{
 				if (tokens.size() != 2)

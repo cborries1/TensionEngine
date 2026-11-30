@@ -37,6 +37,8 @@ namespace Tension
 			CapsuleColliderComponent Capsule{};
 			bool HasMesh = false;
 			MeshComponent Mesh{};
+			bool HasSound = false;
+			SoundComponent Sound{};
 			bool HasPrimitive = false;
 			PrimitiveComponent Primitive{};
 			bool HasMaterial = false;
@@ -407,6 +409,31 @@ namespace Tension
 				return true;
 			}
 
+			if (keyword == "sound")
+			{
+				if (tokens.size() != 5)
+				{
+					error = "sound expects a path, volume, loop, and play-on-start";
+					return false;
+				}
+				float volume = 0.0f;
+				bool loop = false;
+				bool playOnStart = false;
+				if (!ParseFloat(tokens[2], volume) || volume < 0.0f || volume > 1.0f ||
+					!ParseFlag(tokens[3], loop, error) || !ParseFlag(tokens[4], playOnStart, error))
+				{
+					if (error.empty())
+						error = "Sound volume must be from 0 to 1";
+					return false;
+				}
+				entity.Sound.AssetPath = tokens[1];
+				entity.Sound.Volume = volume;
+				entity.Sound.Loop = loop;
+				entity.Sound.PlayOnStart = playOnStart;
+				entity.HasSound = !entity.Sound.AssetPath.empty();
+				return true;
+			}
+
 			if (keyword == "material")
 			{
 				if (tokens.size() != 11)
@@ -719,6 +746,8 @@ namespace Tension
 
 				if (parsedEntity.HasMesh)
 					scene.AddComponent(entity, parsedEntity.Mesh);
+				if (parsedEntity.HasSound)
+					scene.AddComponent(entity, parsedEntity.Sound);
 				if (parsedEntity.HasPrimitive)
 					scene.AddComponent(entity, parsedEntity.Primitive);
 				if (parsedEntity.HasMaterial)
@@ -920,6 +949,23 @@ namespace Tension
 					body += "mesh ";
 					body += Quote(mesh->AssetPath);
 					body += "\n";
+				}
+			}
+			if (const SoundComponent* sound = scene.TryGetComponent<SoundComponent>(entity))
+			{
+				if (!std::isfinite(sound->Volume) || sound->Volume < 0.0f || sound->Volume > 1.0f)
+				{
+					result.Error = "Sound volume must be from 0 to 1";
+					return result;
+				}
+				if (!sound->AssetPath.empty())
+				{
+					body += "sound ";
+					body += Quote(sound->AssetPath);
+					body += " ";
+					body += FormatFloat(sound->Volume);
+					body += sound->Loop ? " 1 " : " 0 ";
+					body += sound->PlayOnStart ? "1\n" : "0\n";
 				}
 			}
 			if (const MaterialComponent* material = scene.TryGetComponent<MaterialComponent>(entity))

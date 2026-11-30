@@ -2,6 +2,7 @@
 
 #include "EditorViewport.h"
 
+#include "Tension/Audio/SoundLibrary.h"
 #include "Tension/Core/Timestep.h"
 #include "Tension/Renderer/Bounds.h"
 #include "Tension/Renderer/EnvironmentLibrary.h"
@@ -120,6 +121,13 @@ namespace Tension::Editor
 		bool SetGravity(Vector3 gravity);
 		bool SetEnvironment(std::string path);
 		bool SetExposure(float exposure);
+		bool SetSound(SoundComponent sound);
+		bool RemoveSound();
+		// Copies a wav, mp3, ogg, or flac into the asset root and places it on a new entity.
+		// Returns the stored project path, or empty when the import fails.
+		std::string ImportSound(const std::filesystem::path& source);
+		Entity PlaceSound(const std::filesystem::path& path);
+		std::vector<PlaySound> CollectPlaySounds(std::string& error);
 		// Copies a Radiance HDR into the asset root and uses it as the scene environment.
 		// Returns the stored project path, or empty when the import fails.
 		std::string ImportEnvironment(const std::filesystem::path& source);
@@ -202,6 +210,7 @@ namespace Tension::Editor
 		EditorViewport m_Viewport;
 		MeshLibrary m_Meshes;
 		EnvironmentLibrary m_Environments;
+		SoundLibrary m_Sounds;
 		std::filesystem::path m_AssetRoot;
 		std::filesystem::path m_ScenePath;
 		std::string m_PlaySnapshot;

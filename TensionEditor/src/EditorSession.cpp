@@ -1114,7 +1114,16 @@ namespace Tension::Editor
 		}
 		if (extension == ".hdr" || extension == ".HDR")
 			return SetEnvironment(AssetReference(resolved));
-		return Fail("Asset is not a mesh, a script, or an environment");
+		if (extension == ".wav" || extension == ".WAV" || extension == ".mp3" || extension == ".MP3" ||
+			extension == ".ogg" || extension == ".OGG" || extension == ".flac" || extension == ".FLAC")
+		{
+			if (!RequireSelection())
+				return false;
+			SoundComponent sound;
+			sound.AssetPath = AssetReference(resolved);
+			return SetSound(std::move(sound));
+		}
+		return Fail("Asset is not a mesh, a script, an environment, or a sound");
 	}
 
 	std::string EditorSession::ImportMesh(const std::filesystem::path& source)
@@ -1194,6 +1203,140 @@ namespace Tension::Editor
 
 		Succeed();
 		return AssetReference(destination);
+	}
+
+	bool EditorSession::SetSound(SoundComponent sound)
+	{
+		if (!RequireEdit() || !RequireSelection())
+			return false;
+		if (!std::isfinite(sound.Volume) || sound.Volume < 0.0f || sound.Volume > 1.0f)
+			return Fail("Sound volume must be from 0 to 1");
+
+		const Entity entity = m_Viewport.GetSelection();
+		if (sound.AssetPath.empty())
+		{
+			const std::optional<EditorSnapshot> before = TakeUndoSnapshot();
+			m_Scene.RemoveComponent<SoundComponent>(entity);
+			return CommitEdit(before);
+		}
+
+		const std::filesystem::path resolved = ResolveAsset(sound.AssetPath);
+		if (resolved.empty())
+			return Fail("Sound file is missing");
+
+		std::string decodeError;
+		if (m_Sounds.Load(resolved, decodeError) == nullptr)
+			return Fail(decodeError.empty() ? "Sound file could not be decoded" : decodeError);
+
+		sound.AssetPath = AssetReference(resolved);
+		const std::optional<EditorSnapshot> before = TakeUndoSnapshot();
+		m_Scene.AddComponent(entity, std::move(sound));
+		return CommitEdit(before);
+	}
+
+	bool EditorSession::RemoveSound()
+	{
+		if (!RequireEdit() || !RequireSelection())
+			return false;
+
+		const std::optional<EditorSnapshot> before = TakeUndoSnapshot();
+		m_Scene.RemoveComponent<SoundComponent>(m_Viewport.GetSelection());
+		return CommitEdit(before);
+	}
+
+	std::string EditorSession::ImportSound(const std::filesystem::path& source)
+	{
+		if (m_Playing)
+		{
+			Fail("The editor is in play");
+			return {};
+		}
+
+		std::error_code errorCode;
+		if (!std::filesystem::is_regular_file(source, errorCode))
+		{
+			Fail("Sound file is missing");
+			return {};
+		}
+
+		const std::string extension = source.extension().string();
+		if (extension != ".wav" && extension != ".WAV" && extension != ".mp3" && extension != ".MP3" &&
+			extension != ".ogg" && extension != ".OGG" && extension != ".flac" && extension != ".FLAC")
+		{
+			Fail("Import expects a wav, mp3, ogg, or flac file");
+			return {};
+		}
+
+		std::filesystem::path destination = m_AssetRoot / source.filename();
+		if (std::filesystem::exists(destination, errorCode))
+		{
+			std::error_code same;
+			if (!std::filesystem::equivalent(source, destination, same))
+			{
+				const std::string stem = source.stem().string();
+				const std::string suffix = source.extension().string();
+				for (int index = 2; index < 1000; ++index)
+				{
+					const std::filesystem::path candidate = m_AssetRoot / (stem + " " + std::to_string(index) + suffix);
+					if (!std::filesystem::exists(candidate, errorCode))
+					{
+						destination = candidate;
+						break;
+					}
+				}
+			}
+		}
+
+		std::string copyError;
+		if (!CopyFileTo(source, destination, copyError))
+		{
+			Fail(copyError.empty() ? "Sound file could not be copied" : copyError);
+			return {};
+		}
+
+		const std::string stored = AssetReference(destination);
+		if (!PlaceSound(stored))
+			return {};
+		return stored;
+	}
+
+	Entity EditorSession::PlaceSound(const std::filesystem::path& path)
+	{
+		if (!RequireEdit())
+			return {};
+
+		const std::filesystem::path resolved = ResolveAsset(path);
+		if (resolved.empty())
+		{
+			Fail("Sound file is missing");
+			return {};
+		}
+
+		std::string decodeError;
+		if (m_Sounds.Load(resolved, decodeError) == nullptr)
+		{
+			Fail(decodeError.empty() ? "Sound file could not be decoded" : decodeError);
+			return {};
+		}
+
+		const std::optional<EditorSnapshot> before = TakeUndoSnapshot();
+		const Entity entity = m_Scene.CreateEntity(AvailableTag(resolved.stem().string()));
+		if (!entity)
+		{
+			Fail(m_Scene.GetLastScriptError().empty() ? "Entity was not created" : m_Scene.GetLastScriptError());
+			return {};
+		}
+
+		SoundComponent sound;
+		sound.AssetPath = AssetReference(resolved);
+		m_Scene.AddComponent(entity, std::move(sound));
+		m_Viewport.Select(entity);
+		return CommitEdit(before) ? entity : Entity{};
+	}
+
+	std::vector<PlaySound> EditorSession::CollectPlaySounds(std::string& error)
+	{
+		return Tension::CollectPlaySounds(m_Scene, m_Sounds, m_AssetRoot, error);
 	}
 
 	Entity EditorSession::PlaceMesh(const std::filesystem::path& path)

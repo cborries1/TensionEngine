@@ -321,6 +321,9 @@ namespace Tension::Editor
 				return AssetKind::Script;
 			if (extension == ".hdr" || extension == ".HDR")
 				return AssetKind::Environment;
+			if (extension == ".wav" || extension == ".WAV" || extension == ".mp3" || extension == ".MP3" ||
+				extension == ".ogg" || extension == ".OGG" || extension == ".flac" || extension == ".FLAC")
+				return AssetKind::Sound;
 			return AssetKind::File;
 		}
 
@@ -455,6 +458,8 @@ namespace Tension::Editor
 			m_RuntimePath = GuessRuntime().string();
 		if (prompt == FilePrompt::ImportEnvironment)
 			m_FileName = "environment.hdr";
+		if (prompt == FilePrompt::ImportSound)
+			m_FileName = "sound.wav";
 	}
 
 	void EditorInterface::RequestNew(EditorSession& session)
@@ -1140,6 +1145,37 @@ namespace Tension::Editor
 		if (scene.HasComponent<ScriptComponent>(entity) && ImGui::Button("Remove Script"))
 			session.RemoveScript();
 
+		ImGui::Separator();
+		if (const SoundComponent* sound = scene.TryGetComponent<SoundComponent>(entity))
+		{
+			ImGui::Text("Sound: %s", sound->AssetPath.c_str());
+			float volume = sound->Volume;
+			if (ImGui::DragFloat("Sound Volume", &volume, 0.01f, 0.0f, 1.0f))
+			{
+				SoundComponent updated = *sound;
+				updated.Volume = volume;
+				session.SetSound(std::move(updated));
+			}
+			bool loop = sound->Loop;
+			if (ImGui::Checkbox("Loop Sound", &loop))
+			{
+				SoundComponent updated = *sound;
+				updated.Loop = loop;
+				session.SetSound(std::move(updated));
+			}
+			bool playOnStart = sound->PlayOnStart;
+			if (ImGui::Checkbox("Play On Start", &playOnStart))
+			{
+				SoundComponent updated = *sound;
+				updated.PlayOnStart = playOnStart;
+				session.SetSound(std::move(updated));
+			}
+			if (ImGui::Button("Remove Sound"))
+				session.RemoveSound();
+		}
+		else
+			ImGui::TextUnformatted("No sound. Assign a wav, mp3, ogg, or flac.");
+
 		ImGui::EndDisabled();
 		ImGui::End();
 	}
@@ -1200,6 +1236,8 @@ namespace Tension::Editor
 			title = "Import glTF";
 		else if (m_Prompt == FilePrompt::ImportEnvironment)
 			title = "Import HDR";
+		else if (m_Prompt == FilePrompt::ImportSound)
+			title = "Import Sound";
 
 		ImGui::SetNextWindowPos(ImVec2(view->Pos.x + view->Size.x * 0.5f, view->Pos.y + view->Size.y * 0.5f),
 								ImGuiCond_Always, ImVec2(0.5f, 0.5f));
@@ -1296,6 +1334,19 @@ namespace Tension::Editor
 		{
 			const std::filesystem::path path = m_BrowserDirectory / m_FileName;
 			const std::string stored = session.ImportEnvironment(path);
+			if (stored.empty())
+				m_PromptError = session.GetLastError();
+			else
+			{
+				m_Prompt = FilePrompt::None;
+				RefreshAssets(session.GetAssetRoot());
+				m_AssetMessage.clear();
+			}
+		}
+		if (m_Prompt == FilePrompt::ImportSound && ImGui::Button("Import"))
+		{
+			const std::filesystem::path path = m_BrowserDirectory / m_FileName;
+			const std::string stored = session.ImportSound(path);
 			if (stored.empty())
 				m_PromptError = session.GetLastError();
 			else
@@ -1413,6 +1464,35 @@ namespace Tension::Editor
 			return;
 		}
 
+		if (kind == AssetKind::Sound)
+		{
+			if (place)
+			{
+				if (!session.PlaceSound(path))
+					m_AssetMessage = session.GetLastError();
+				else
+					m_AssetMessage.clear();
+				return;
+			}
+
+			if (!session.GetScene().IsAlive(session.GetSelection()))
+			{
+				m_AssetMessage = "Select an entity before assigning a sound";
+				return;
+			}
+			SoundComponent sound;
+			std::error_code error;
+			std::filesystem::path relative = std::filesystem::relative(path, session.GetAssetRoot(), error);
+			if (error)
+				relative = path;
+			sound.AssetPath = relative.generic_string();
+			if (!session.SetSound(std::move(sound)))
+				m_AssetMessage = session.GetLastError();
+			else
+				m_AssetMessage.clear();
+			return;
+		}
+
 		if (kind == AssetKind::Environment)
 		{
 			std::error_code error;
@@ -1508,6 +1588,9 @@ namespace Tension::Editor
 		if (!session.IsPlaying() && ImGui::Button("HDR"))
 			OpenPrompt(FilePrompt::ImportEnvironment, session);
 		ImGui::SameLine();
+		if (!session.IsPlaying() && ImGui::Button("Sound"))
+			OpenPrompt(FilePrompt::ImportSound, session);
+		ImGui::SameLine();
 		if (ImGui::Button("Up"))
 			RefreshAssets(m_AssetDirectory.parent_path());
 		ImGui::SameLine();
@@ -1535,7 +1618,8 @@ namespace Tension::Editor
 		const std::filesystem::path chosenPath =
 			chosen != nullptr ? m_AssetDirectory / chosen->Name : std::filesystem::path{};
 		const bool meshOrScript =
-			chosen != nullptr && (chosen->Kind == AssetKind::Mesh || chosen->Kind == AssetKind::Script);
+			chosen != nullptr &&
+			(chosen->Kind == AssetKind::Mesh || chosen->Kind == AssetKind::Script || chosen->Kind == AssetKind::Sound);
 		const bool assignable = meshOrScript || (chosen != nullptr && chosen->Kind == AssetKind::Environment);
 		ImGui::BeginDisabled(session.IsPlaying() || !meshOrScript);
 		if (ImGui::Button("Place"))
@@ -1564,6 +1648,8 @@ namespace Tension::Editor
 				label += "  script";
 			else if (entry.Kind == AssetKind::Environment)
 				label += "  environment";
+			else if (entry.Kind == AssetKind::Sound)
+				label += "  sound";
 
 			const bool selected = entry.Kind != AssetKind::Directory && entry.Name == m_AssetSelection;
 			const bool clicked = ImGui::Selectable(label.c_str(), selected, ImGuiSelectableFlags_AllowDoubleClick);
@@ -1594,7 +1680,7 @@ namespace Tension::Editor
 					ApplyAsset(session, path, true);
 			}
 			else if (!session.IsPlaying() && (entry.Kind == AssetKind::Mesh || entry.Kind == AssetKind::Script ||
-											  entry.Kind == AssetKind::Environment))
+											  entry.Kind == AssetKind::Environment || entry.Kind == AssetKind::Sound))
 			{
 				if (!session.AssignAsset(path))
 					m_AssetMessage = session.GetLastError();

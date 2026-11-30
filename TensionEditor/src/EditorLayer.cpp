@@ -222,6 +222,42 @@ namespace Tension::Editor
 		TN_ERROR("{}", scriptError);
 	}
 
+	void EditorLayer::UpdateSound()
+	{
+		if (!m_Session.IsPlaying())
+		{
+			if (m_SoundStarted)
+			{
+				m_Audio.ClosePlayback();
+				m_SoundStarted = false;
+			}
+			return;
+		}
+
+		if (m_SoundStarted)
+			return;
+
+		m_SoundStarted = true;
+		std::string error;
+		const std::vector<PlaySound> sounds = m_Session.CollectPlaySounds(error);
+		if (!error.empty())
+			TN_WARN("{}", error);
+		if (sounds.empty())
+			return;
+
+		if (!m_Audio.OpenPlayback(error))
+		{
+			TN_WARN("{}", error.empty() ? "Sound playback device did not open" : error);
+			return;
+		}
+
+		for (const PlaySound& sound : sounds)
+		{
+			if (sound.Clip != nullptr)
+				m_Audio.Start(*sound.Clip, sound.Volume, sound.Loop);
+		}
+	}
+
 	void EditorLayer::OnUpdate(Timestep timestep)
 	{
 		if (!m_StartupDone)
@@ -243,6 +279,7 @@ namespace Tension::Editor
 		if (Application::Get().GetSpec().Headless)
 			return;
 
+		UpdateSound();
 		Window* window = Application::Get().GetWindow();
 		if (window == nullptr)
 			return;

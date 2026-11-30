@@ -1325,4 +1325,10 @@ namespace Tension
 	template const MaterialComponent* Scene::TryGetComponent(Entity) const;
 	template void Scene::RemoveComponent<MaterialComponent>(Entity);
 
+	template SoundComponent& Scene::AddComponent(Entity, SoundComponent);
+	template bool Scene::HasComponent<SoundComponent>(Entity) const;
+	template SoundComponent* Scene::TryGetComponent(Entity);
+	template const SoundComponent* Scene::TryGetComponent(Entity) const;
+	template void Scene::RemoveComponent<SoundComponent>(Entity);
+
 } // namespace Tension

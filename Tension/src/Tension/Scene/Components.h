@@ -126,6 +126,18 @@ namespace Tension
 		std::string AssetPath;
 	};
 
+	// A decoded sound played when the scene starts. Volume is a linear gain from 0 to 1.
+	// Relative paths are resolved from the scene file's directory.
+	struct SoundComponent
+	{
+		static constexpr std::string_view TypeName = "Sound";
+
+		std::string AssetPath;
+		float Volume = 1.0f;
+		bool Loop = false;
+		bool PlayOnStart = true;
+	};
+
 	// Perspective view. FieldOfView is the vertical angle in radians.
 	// The entity faces along local -Z, and local +Y is up.
 	// The primary camera is the play view. When none is primary, the first camera is used.
