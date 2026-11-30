@@ -5,6 +5,7 @@
 #include "Tension/Renderer/PbrMaterial.h"
 #include "Tension/Scene/SceneDocument.h"
 
+#include <algorithm>
 #include <cmath>
 #include <fstream>
 #include <optional>
@@ -515,18 +516,9 @@ namespace Tension::Editor
 		primitive.Shape = shape;
 		primitive.Size = shape == PrimitiveShape::Plane ? Vector3(4.0f, 0.0f, 4.0f) : Vector3(1.0f);
 		m_Scene.AddComponent(entity, primitive);
-		if (shape == PrimitiveShape::Sphere)
-			m_Scene.SetSphereCollider(entity, SphereColliderComponent{});
-		else if (shape == PrimitiveShape::Plane)
-		{
-			BoxColliderComponent box;
-			box.HalfExtents = Vector3(2.0f, 0.05f, 2.0f);
-			box.Offset = Vector3(0.0f, -0.05f, 0.0f);
-			m_Scene.SetBoxCollider(entity, box);
+		MatchShapeCollider(entity, primitive, true);
+		if (shape == PrimitiveShape::Plane)
 			m_Scene.AddRigidBody(entity, BodyType::Static);
-		}
-		else
-			m_Scene.SetBoxCollider(entity, BoxColliderComponent{});
 
 		m_Viewport.Select(entity);
 		CommitEdit(before);
@@ -1083,8 +1075,69 @@ namespace Tension::Editor
 			return Fail("Primitive size is not finite");
 
 		const std::optional<EditorSnapshot> before = TakeUndoSnapshot();
-		m_Scene.AddComponent(m_Viewport.GetSelection(), primitive);
+		const Entity entity = m_Viewport.GetSelection();
+		m_Scene.AddComponent(entity, primitive);
+		MatchShapeCollider(entity, primitive, false);
 		return CommitEdit(before);
+	}
+
+	void EditorSession::MatchShapeCollider(Entity entity, const PrimitiveComponent& primitive, bool create)
+	{
+		const auto extent = [](float value) { return std::max(std::abs(value) * 0.5f, 1.0e-3f); };
+		const bool hasBox = m_Scene.HasComponent<BoxColliderComponent>(entity);
+		const bool hasSphere = m_Scene.HasComponent<SphereColliderComponent>(entity);
+		const BoxColliderComponent* box = m_Scene.TryGetComponent<BoxColliderComponent>(entity);
+		const SphereColliderComponent* sphere = m_Scene.TryGetComponent<SphereColliderComponent>(entity);
+
+		if (primitive.Shape == PrimitiveShape::Sphere)
+		{
+			if (!hasSphere && !create && !hasBox)
+				return;
+
+			SphereColliderComponent updated;
+			if (sphere != nullptr)
+				updated = *sphere;
+			else if (box != nullptr)
+			{
+				updated.Friction = box->Friction;
+				updated.Restitution = box->Restitution;
+				updated.IsTrigger = box->IsTrigger;
+				m_Scene.RemoveComponent<BoxColliderComponent>(entity);
+			}
+			updated.Radius = extent(primitive.Size.x);
+			m_Scene.SetSphereCollider(entity, updated);
+			return;
+		}
+
+		if (!hasBox && !create && !hasSphere)
+			return;
+
+		BoxColliderComponent updated;
+		if (box != nullptr)
+			updated = *box;
+		else if (sphere != nullptr)
+		{
+			updated.Friction = sphere->Friction;
+			updated.Restitution = sphere->Restitution;
+			updated.IsTrigger = sphere->IsTrigger;
+			m_Scene.RemoveComponent<SphereColliderComponent>(entity);
+		}
+
+		if (primitive.Shape == PrimitiveShape::Plane)
+		{
+			updated.HalfExtents.x = extent(primitive.Size.x);
+			updated.HalfExtents.z = extent(primitive.Size.z);
+			if (create || sphere != nullptr)
+			{
+				updated.HalfExtents.y = 0.05f;
+				updated.Offset = Vector3(0.0f, -0.05f, 0.0f);
+			}
+		}
+		else
+		{
+			updated.HalfExtents = Vector3(extent(primitive.Size.x), extent(primitive.Size.y), extent(primitive.Size.z));
+		}
+		m_Scene.SetBoxCollider(entity, updated);
 	}
 
 	bool EditorSession::SetMesh(std::string assetPath)
