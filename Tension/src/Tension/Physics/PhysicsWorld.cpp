@@ -301,14 +301,7 @@ namespace Tension
 
 	Record* PhysicsWorld::World::Find(PhysicsBody body)
 	{
-		const std::uint32_t index = static_cast<std::uint32_t>(body.GetKey());
-		if (!body.IsValid() || index >= Records.size())
-			return nullptr;
-
-		Record& record = Records[index];
-		if (!record.Alive || record.Handle != body || record.Native == nullptr)
-			return nullptr;
-		return &record;
+		return const_cast<Record*>(static_cast<const World*>(this)->Find(body));
 	}
 
 	const Record* PhysicsWorld::World::Find(PhysicsBody body) const
