@@ -13,7 +13,9 @@ Tension is a production 3D engine. Changes are stable, tested, and ready for the
 Public headers live under `Tension/src/Tension/`. Platform implementations live under `Tension/src/Platform/` and are the only translation units that include GLFW or NVRHI.
 
 - `Window::Create` opens a GLFW window with `GLFW_NO_API`. `Application` calls it only when `ApplicationSpec::Headless` is false.
-- `GraphicsDevice::Create` constructs an NVRHI Vulkan device owner. `IsAcquired()` stays false until a backend stores a device. Do not create a Vulkan instance or device in this layer unless that change is the renderer.
+- `GraphicsDevice::Create` constructs an NVRHI Vulkan device owner. `IsAcquired()` stays false until `TryAcquire` stores a device. `TryAcquire` creates a Vulkan device when a physical device is available.
+- The renderer lives under `Tension/src/Tension/Renderer`. It imports glTF, bakes image-based lighting, builds shadow and SSAO data, and tonemaps on the CPU. `Renderer::Draw` submits Vulkan passes only when the device is acquired. `MeshGizmo` is the translate gizmo the editor calls.
+- Translation units under `Tension/src/Platform/Vulkan` are the only files that include NVRHI or glslang.
 - `ScriptHost` owns one Lua state and evaluates source. It does not bind entities, components, or the update loop.
 - `AudioDevice::GetLibraryVersion` reports the compiled miniaudio version. Opening a playback device is a separate step and is not part of unit tests.
 - Angles passed to glm are radians. The `Tension` target defines `GLM_FORCE_DEPTH_ZERO_TO_ONE`. Include `Tension/Math/Math.h` instead of including glm yourself.

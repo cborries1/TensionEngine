@@ -21,7 +21,11 @@ cmake --build --preset debug
 ctest --test-dir build --output-on-failure
 ```
 
-Release uses the `release` preset. Dependencies are fetched and pinned by `cmake/Dependencies.cmake` during configure. A Vulkan GPU is not required to configure, build, or run the unit tests.
+Release uses the `release` preset. Dependencies are fetched and pinned by `cmake/Dependencies.cmake` during configure. A Vulkan GPU is not required to configure, build, or run the unit tests. `GraphicsDevice::TryAcquire` is the call that opens a device, and the unit tests do not call it.
+
+## Renderer
+
+Callers pass meshes from `GltfImporter`, an optional `ImageBasedLight` baked from a Radiance `.hdr` file (the format Poly Haven publishes), and a camera. `Renderer::Draw` prepares metallic-roughness lighting, a directional soft shadow map, SSAO, and an ACES tonemap on the CPU. Vulkan passes run only after the device is acquired. `MeshGizmo` is the translate gizmo an editor viewport calls.
 
 Headless hosts exit after one frame unless `--frames` is set. `--frames 0` runs until `Application::Close`.
 
