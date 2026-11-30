@@ -2,6 +2,7 @@
 
 #include "Tension/Core/QuotedText.h"
 
+#include <algorithm>
 #include <charconv>
 #include <cmath>
 #include <format>
@@ -21,6 +22,7 @@ namespace Tension
 			std::string Tag = "Entity";
 			bool Prefab = false;
 			std::string PrefabName;
+			int ParentOrdinal = 0;
 			bool HasTransform = false;
 			Vector3 Translation{0.0f};
 			Vector3 Rotation{0.0f};
@@ -231,6 +233,26 @@ namespace Tension
 					return false;
 				}
 				entity.PrefabName = tokens[1];
+				return true;
+			}
+
+			if (keyword == "parent")
+			{
+				if (tokens.size() != 2)
+				{
+					error = "parent expects an entity number";
+					return false;
+				}
+				int ordinal = 0;
+				const char* begin = tokens[1].data();
+				const char* end = tokens[1].data() + tokens[1].size();
+				const std::from_chars_result parsed = std::from_chars(begin, end, ordinal);
+				if (parsed.ec != std::errc() || parsed.ptr != end || ordinal < 1)
+				{
+					error = "parent is not an entity number";
+					return false;
+				}
+				entity.ParentOrdinal = ordinal;
 				return true;
 			}
 
@@ -568,6 +590,8 @@ namespace Tension
 			}
 
 			scene.SetGravity(parsed.Gravity);
+			std::vector<Entity> created;
+			created.reserve(parsed.Entities.size());
 			for (const ParsedEntity& parsedEntity : parsed.Entities)
 			{
 				Entity entity;
@@ -619,6 +643,24 @@ namespace Tension
 					scene.AddComponent(entity, parsedEntity.Material);
 				if (parsedEntity.HasScript)
 					scene.SetScript(entity, parsedEntity.Script.Source);
+				created.push_back(entity);
+			}
+
+			for (std::size_t index = 0; index < parsed.Entities.size(); ++index)
+			{
+				const int ordinal = parsed.Entities[index].ParentOrdinal;
+				if (ordinal == 0)
+					continue;
+				if (ordinal > static_cast<int>(created.size()))
+				{
+					error = "parent is outside the scene";
+					return false;
+				}
+				if (!scene.SetParent(created[index], created[static_cast<std::size_t>(ordinal - 1)]))
+				{
+					error = "parent would create a cycle";
+					return false;
+				}
 			}
 
 			return true;
@@ -642,7 +684,8 @@ namespace Tension
 		body += FormatVector(scene.GetGravity());
 		body += "\n";
 
-		for (const Entity entity : scene.GetEntities())
+		const std::vector<Entity> entities = scene.GetEntities();
+		for (const Entity entity : entities)
 		{
 			const TransformComponent* transform = scene.TryGetComponent<TransformComponent>(entity);
 			if (transform == nullptr || !RequireFinite(transform->Translation, "Translation", error) ||
@@ -657,6 +700,18 @@ namespace Tension
 			body += "tag ";
 			body += Quote(scene.GetTag(entity));
 			body += "\n";
+			const Entity parent = scene.GetParent(entity);
+			if (parent.IsValid())
+			{
+				const auto found = std::find(entities.begin(), entities.end(), parent);
+				if (found != entities.end())
+				{
+					const int ordinal = static_cast<int>(std::distance(entities.begin(), found)) + 1;
+					body += "parent ";
+					body += std::to_string(ordinal);
+					body += "\n";
+				}
+			}
 			body += scene.IsPrefab(entity) ? "prefab 1\n" : "prefab 0\n";
 			if (scene.IsPrefab(entity))
 			{

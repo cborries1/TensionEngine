@@ -191,6 +191,22 @@ namespace Tension::Editor
 				return Done("ok " + EntityId(entity));
 			}
 
+			if (command == "set-parent")
+			{
+				if (tokens.size() != 2)
+					return Failed("set-parent expects a tag or none");
+				if (!session.GetScene().IsAlive(session.GetSelection()))
+					return Failed("No entity is selected");
+				Entity parent;
+				if (tokens[1] != "none")
+				{
+					parent = session.GetScene().FindEntity(tokens[1]);
+					if (!parent)
+						return Failed("No entity with that tag");
+				}
+				return Require(session.SetParent(session.GetSelection(), parent), session);
+			}
+
 			if (command == "select")
 			{
 				if (tokens.size() != 2)

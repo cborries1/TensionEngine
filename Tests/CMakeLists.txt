@@ -11,6 +11,7 @@ add_executable(TensionTests
 	Scripting/ScriptHostTests.cpp
 	Physics/PhysicsWorldTests.cpp
 	Scene/SceneTests.cpp
+	Scene/SceneHierarchyTests.cpp
 	Scene/SceneDocumentTests.cpp
 	Scripting/SceneScriptTests.cpp
 	Renderer/TextureTests.cpp

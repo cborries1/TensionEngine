@@ -280,6 +280,29 @@ namespace Tension::Editor
 			DrawLine(rgba, depth, width, height, a, b, shade, false);
 		}
 
+		void DrawSelection(const Camera& camera, const Bounds& bounds, std::uint8_t* rgba, std::vector<float>& depth,
+						   std::uint32_t width, std::uint32_t height)
+		{
+			if (!bounds.Valid)
+				return;
+
+			const Shade shade{240, 196, 64};
+			const Vector3 minimum = bounds.Min;
+			const Vector3 maximum = bounds.Max;
+			const Vector3 corners[8] = {
+				{minimum.x, minimum.y, minimum.z}, {maximum.x, minimum.y, minimum.z}, {maximum.x, maximum.y, minimum.z},
+				{minimum.x, maximum.y, minimum.z}, {minimum.x, minimum.y, maximum.z}, {maximum.x, minimum.y, maximum.z},
+				{maximum.x, maximum.y, maximum.z}, {minimum.x, maximum.y, maximum.z},
+			};
+			const int edges[12][2] = {{0, 1}, {1, 2}, {2, 3}, {3, 0}, {4, 5}, {5, 6},
+									  {6, 7}, {7, 4}, {0, 4}, {1, 5}, {2, 6}, {3, 7}};
+			for (const auto& edge : edges)
+			{
+				DrawLine(rgba, depth, width, height, ProjectPoint(camera, corners[edge[0]], width, height),
+						 ProjectPoint(camera, corners[edge[1]], width, height), shade, false);
+			}
+		}
+
 		void DrawGizmo(const EditorViewport& viewport, const Scene& scene, std::uint8_t* rgba,
 					   std::vector<float>& depth, std::uint32_t width, std::uint32_t height)
 		{
@@ -326,7 +349,7 @@ namespace Tension::Editor
 	} // namespace
 
 	void ViewportPicture::Draw(const EditorViewport& viewport, const Scene& scene, const RenderWorld& world,
-							   std::uint8_t* rgba, std::uint32_t width, std::uint32_t height)
+							   std::uint8_t* rgba, std::uint32_t width, std::uint32_t height, const Bounds* selection)
 	{
 		if (rgba == nullptr || width == 0 || height == 0)
 			return;
@@ -366,11 +389,13 @@ namespace Tension::Editor
 			DrawPlaceholder(camera, *transform, entity == viewport.GetSelection(), rgba, depth, width, height, light);
 		}
 
+		if (selection != nullptr && camera.IsValid())
+			DrawSelection(camera, *selection, rgba, depth, width, height);
 		DrawGizmo(viewport, scene, rgba, depth, width, height);
 	}
 
 	void ViewportPicture::DrawOverlay(const EditorViewport& viewport, const Scene& scene, std::uint8_t* rgba,
-									  std::uint32_t width, std::uint32_t height, bool grid)
+									  std::uint32_t width, std::uint32_t height, bool grid, const Bounds* selection)
 	{
 		if (rgba == nullptr || width == 0 || height == 0)
 			return;
@@ -378,6 +403,8 @@ namespace Tension::Editor
 		std::vector<float> depth(static_cast<std::size_t>(width) * height, 0.0f);
 		if (grid && viewport.GetCamera().IsValid())
 			DrawGrid(viewport.GetCamera(), rgba, depth, width, height);
+		if (selection != nullptr && viewport.GetCamera().IsValid())
+			DrawSelection(viewport.GetCamera(), *selection, rgba, depth, width, height);
 		DrawGizmo(viewport, scene, rgba, depth, width, height);
 	}
 

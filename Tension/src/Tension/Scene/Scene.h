@@ -66,6 +66,15 @@ namespace Tension
 		void SetTag(Entity entity, std::string tag);
 		Entity FindEntity(std::string_view tag) const;
 
+		// Parent links are authoring structure. An invalid parent means the entity is a root.
+		// SetParent rejects a missing entity and a cycle. Destroying an entity destroys its children.
+		// MoveWithChildren writes a world translation and applies the same delta to descendants.
+		// SetTranslation does not move children, so a physics write stays on that body.
+		bool SetParent(Entity child, Entity parent);
+		Entity GetParent(Entity entity) const;
+		std::vector<Entity> GetChildren(Entity entity) const;
+		void MoveWithChildren(Entity entity, Vector3 translation);
+
 		// A prefab stays in the scene so its components can be edited, and it is not simulated.
 		Entity CreatePrefab(std::string name);
 		Entity FindPrefab(std::string_view name) const;
@@ -133,6 +142,8 @@ namespace Tension
 			bool Prefab = false;
 			std::string Tag;
 			std::string PrefabName;
+			Entity Parent{};
+			std::vector<Entity> Children;
 		};
 		struct ScriptRuntime
 		{

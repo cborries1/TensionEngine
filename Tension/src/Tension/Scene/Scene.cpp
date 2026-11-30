@@ -228,6 +228,8 @@ namespace Tension
 		record.Prefab = false;
 		record.PrefabName.clear();
 		record.Tag = tag.empty() ? "Entity" : std::move(tag);
+		record.Parent = {};
+		record.Children.clear();
 		++m_AliveCount;
 
 		Entity entity;
@@ -246,6 +248,19 @@ namespace Tension
 		const std::uint64_t key = PackEntity(entity);
 		if (!m_Destroying.insert(key).second)
 			return;
+
+		const std::vector<Entity> children = record->Children;
+		for (const Entity child : children)
+			DestroyEntity(child);
+		record = GetRecord(entity);
+		if (record != nullptr && record->Parent.IsValid())
+		{
+			if (EntityRecord* parent = GetRecord(record->Parent))
+			{
+				std::vector<Entity>& siblings = parent->Children;
+				siblings.erase(std::remove(siblings.begin(), siblings.end(), entity), siblings.end());
+			}
+		}
 
 		if (const ScriptComponent* script = TryGetComponent<ScriptComponent>(entity))
 			EnsureScriptRuntime(entity, *script);
@@ -278,6 +293,8 @@ namespace Tension
 		record->Prefab = false;
 		record->Tag.clear();
 		record->PrefabName.clear();
+		record->Parent = {};
+		record->Children.clear();
 		record->Generation += 1;
 		if (record->Generation == 0)
 			record->Generation = 1;
@@ -359,6 +376,84 @@ namespace Tension
 		}
 
 		return {};
+	}
+
+	bool Scene::SetParent(Entity child, Entity parent)
+	{
+		EntityRecord* record = GetRecord(child);
+		if (record == nullptr)
+			return false;
+		if (parent.IsValid() && GetRecord(parent) == nullptr)
+			return false;
+		if (parent == child)
+			return false;
+
+		Entity cursor = parent;
+		while (cursor.IsValid())
+		{
+			if (cursor == child)
+				return false;
+			const EntityRecord* parentRecord = GetRecord(cursor);
+			if (parentRecord == nullptr)
+				break;
+			cursor = parentRecord->Parent;
+		}
+
+		if (record->Parent == parent)
+			return true;
+
+		if (record->Parent.IsValid())
+		{
+			if (EntityRecord* previous = GetRecord(record->Parent))
+			{
+				std::vector<Entity>& siblings = previous->Children;
+				siblings.erase(std::remove(siblings.begin(), siblings.end(), child), siblings.end());
+			}
+		}
+
+		record->Parent = parent;
+		if (parent.IsValid())
+			GetRecord(parent)->Children.push_back(child);
+		return true;
+	}
+
+	Entity Scene::GetParent(Entity entity) const
+	{
+		const EntityRecord* record = GetRecord(entity);
+		if (record == nullptr || !record->Parent.IsValid() || GetRecord(record->Parent) == nullptr)
+			return {};
+		return record->Parent;
+	}
+
+	std::vector<Entity> Scene::GetChildren(Entity entity) const
+	{
+		const EntityRecord* record = GetRecord(entity);
+		if (record == nullptr)
+			return {};
+		return record->Children;
+	}
+
+	void Scene::MoveWithChildren(Entity entity, Vector3 translation)
+	{
+		if (!IsAlive(entity))
+			return;
+
+		const Vector3 delta = translation - GetTranslation(entity);
+		SetTranslation(entity, translation);
+		if (glm::length(delta) <= 1.0e-8f)
+			return;
+
+		std::vector<Entity> pending = GetChildren(entity);
+		while (!pending.empty())
+		{
+			const Entity current = pending.back();
+			pending.pop_back();
+			if (!IsAlive(current))
+				continue;
+			SetTranslation(current, GetTranslation(current) + delta);
+			const std::vector<Entity> children = GetChildren(current);
+			pending.insert(pending.end(), children.begin(), children.end());
+		}
 	}
 
 	Entity Scene::CreatePrefab(std::string name)
