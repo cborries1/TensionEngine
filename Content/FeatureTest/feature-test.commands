@@ -1,0 +1,120 @@
+# Feature scene. Every component is authored here. Playing the saved scene runs the scripts.
+set-gravity 0 -4 0
+
+create Floor
+set-position 0 -0.5 0
+add-rigidbody static
+set-box 8 0.5 8
+set-friction 0.5
+set-restitution 0
+set-mesh assets/triangle.gltf
+set-material Floor 0.45 0.45 0.42 1 0 0.85
+
+create Wall
+set-position 0 2 -4
+add-rigidbody static
+set-box 0.5 1 0.5
+set-mesh assets/triangle.gltf
+set-material Wall 0.7 0.7 0.75 1 0 0.6
+
+create Drop
+set-position 2 4 0
+set-rotation 0 0.2 0
+add-rigidbody dynamic
+set-mass 1.5
+set-damping 0.05 0.1
+set-gravity-enabled 1
+set-rotation-locked 1
+set-box 0.5 0.5 0.5
+set-friction 0.4
+set-restitution 0
+set-mesh assets/triangle.gltf
+set-material Drop 0.8 0.15 0.1 1 0.1 0.45 0.05 0 0
+set-script-file scripts/drop.lua
+
+create Ball
+set-position -3 2 0
+add-rigidbody dynamic
+set-sphere 0.35
+set-friction 0.25
+set-restitution 0.3
+set-mesh assets/triangle.gltf
+set-material Ball 0.1 0.25 0.8 1 0.2 0.35
+
+create Pill
+set-position 6 1 0
+add-rigidbody kinematic
+set-gravity-enabled 0
+set-rotation-locked 1
+set-damping 0 0
+set-linear-velocity 0 0 1
+set-angular-velocity 0 0.5 0
+set-capsule 0.25 1.1
+set-friction 0.6
+set-restitution 0.05
+set-mesh assets/triangle.gltf
+set-material Pill 0.2 0.7 0.3 1 0 0.55
+
+create OffsetBox
+set-position -6 1 0
+add-rigidbody static
+set-box 0.5 0.25 0.5 0.1 0.2 0.3
+set-friction 0.55
+set-restitution 0.15
+
+create Sensor
+set-position 0 1 3
+add-rigidbody static
+set-sphere 0.75
+set-trigger 1
+
+create Probe
+set-position 0 1 3
+add-rigidbody dynamic
+set-gravity-enabled 0
+set-damping 0 0
+set-box 0.2 0.2 0.2
+set-script-file scripts/probe.lua
+
+create Pusher
+set-position 0 30 0
+add-rigidbody dynamic
+set-mass 2
+set-gravity-enabled 0
+set-damping 0 0
+
+create Template
+set-transform 8 0 0 0 0.3 0 2 3 4
+set-mesh assets/triangle.gltf
+set-material Template 0.9 0.9 0.2 1 0.3 0.4
+
+create Director
+set-tag Feature
+set-script-file scripts/feature.lua
+
+create Shapes
+set-position -8 5 0
+set-script-file scripts/shapes.lua
+
+create Sacrifice
+set-position 3 0 3
+set-script-file scripts/sacrifice.lua
+
+create Late
+set-position 0 0 5
+
+select Floor
+set-friction 0.9
+
+create-prefab Crate
+select Feature
+select-prefab Crate
+set-position 20 12 0
+set-scale 1.5 1.5 1.5
+add-rigidbody dynamic
+set-box 0.4 0.4 0.4
+set-mesh assets/triangle.gltf
+set-material Crate 0.6 0.35 0.15 1 0 0.7
+set-script-file scripts/crate.lua
+
+save feature-test.tscene

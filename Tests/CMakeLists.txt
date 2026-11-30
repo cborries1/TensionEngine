@@ -23,6 +23,7 @@ add_executable(TensionTests
 	Renderer/RendererTests.cpp
 	Editor/EditorSessionTests.cpp
 	Editor/RuntimeLayerTests.cpp
+	Scene/FeatureSceneTests.cpp
 )
 
 target_sources(TensionTests PRIVATE
@@ -40,10 +41,13 @@ target_include_directories(TensionTests PRIVATE
 	"${CMAKE_CURRENT_BINARY_DIR}"
 )
 
+string(REPLACE "\\" "/" TENSION_FEATURE_TEST_DIRECTORY "${CMAKE_SOURCE_DIR}/Content/FeatureTest")
+
 file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/TensionTestPaths.h" CONTENT
 "#pragma once
 #define TENSION_EDITOR_EXECUTABLE \"$<TARGET_FILE:TensionEditor>\"
 #define TENSION_RUNTIME_EXECUTABLE \"$<TARGET_FILE:TensionRuntime>\"
+#define TENSION_FEATURE_TEST_DIRECTORY \"${TENSION_FEATURE_TEST_DIRECTORY}\"
 ")
 
 add_dependencies(TensionTests TensionEditor TensionRuntime)
