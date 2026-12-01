@@ -31,9 +31,13 @@ if(WIN32)
 	add_compile_definitions(NOMINMAX)
 endif()
 
+# Every executable lands in one folder, so the editor finds TensionRuntime beside itself for export.
+set(CMAKE_RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin")
+
 list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/cmake")
 
 include(TensionWarnings)
+include(TensionEmbed)
 include(Dependencies)
 
 if(TENSION_BUILD_TESTS)

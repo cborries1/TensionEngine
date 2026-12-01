@@ -15,14 +15,15 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      # mesa-vulkan-drivers provides lavapipe, a software Vulkan driver, so the GPU tests run here.
       - name: Install build packages
         run: |
           sudo apt-get update
-          sudo apt-get install -y build-essential cmake ninja-build pkg-config patchelf zip \
+          sudo apt-get install -y build-essential cmake ninja-build pkg-config patchelf zip python3 \
             libx11-dev libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev \
             libxext-dev libxfixes-dev libxrender-dev \
             libwayland-dev wayland-protocols libxkbcommon-dev \
-            libvulkan1 xvfb
+            libvulkan1 mesa-vulkan-drivers xvfb
 
       - name: Configure
         run: cmake --preset debug -DFETCHCONTENT_BASE_DIR="${GITHUB_WORKSPACE}/.deps"
@@ -36,32 +37,34 @@ jobs:
       - name: Configure release
         run: cmake --preset release -DFETCHCONTENT_BASE_DIR="${GITHUB_WORKSPACE}/.deps"
 
-      - name: Build release editor
-        run: cmake --build --preset release --target TensionEditor
+      - name: Build release
+        run: cmake --build --preset release --target TensionEditor TensionRuntime
 
-      - name: Package release editor
+      - name: Package
         run: |
           python3 scripts/package_editor.py \
-            --executable build-release/TensionEditor/TensionEditor \
-            --destination dist/TensionEditor
+            --executable build-release/bin/TensionEditor \
+            --runtime build-release/bin/TensionRuntime \
+            --source-root . \
+            --destination dist/Tension
           export XDG_RUNTIME_DIR="${RUNNER_TEMP}/runtime"
           mkdir -p "$XDG_RUNTIME_DIR"
           chmod 700 "$XDG_RUNTIME_DIR"
           set +e
-          xvfb-run -a timeout 3 dist/TensionEditor/TensionEditor
+          xvfb-run -a timeout 5 dist/Tension/TensionEditor
           status=$?
           set -e
           if [ "$status" -ne 124 ]; then
             echo "TensionEditor exited before the window could stay open (status $status)"
             exit 1
           fi
-          (cd dist && zip -r -X TensionEditor-linux-x64.zip TensionEditor)
+          (cd dist && zip -r -X Tension-linux-x64.zip Tension)
 
-      - name: Upload Linux editor
+      - name: Upload Linux package
         uses: actions/upload-artifact@v4
         with:
-          name: TensionEditor-linux-x64
-          path: dist/TensionEditor-linux-x64.zip
+          name: Tension-linux-x64
+          path: dist/Tension-linux-x64.zip
           if-no-files-found: error
 
   windows:
@@ -75,14 +78,8 @@ jobs:
       - name: MSVC environment
         uses: ilammy/msvc-dev-cmd@v1
 
-      - name: Install Vulkan SDK
-        uses: jakoch/install-vulkan-sdk-action@v1.7.0
-        with:
-          vulkan_version: "1.4.363.0"
-          install_runtime: true
-          cache: true
-          stripdown: false
-
+      # No Vulkan SDK: the engine loads the driver's Vulkan loader at run time. The hosted runner
+      # has no GPU, so the GPU tests report that they did not run.
       - name: Configure
         run: cmake --preset release
 
@@ -92,34 +89,21 @@ jobs:
       - name: Test
         run: ctest --test-dir build-release --output-on-failure
 
-      - name: Package release editor
+      - name: Package
         shell: pwsh
         run: |
-          if (-not (Test-Path build-release/editor-package/TensionEditor.exe)) {
-            throw "TensionEditor.exe was not packaged"
-          }
-          New-Item -ItemType Directory -Force -Path dist/TensionEditor | Out-Null
-          Copy-Item build-release/editor-package/* dist/TensionEditor -Recurse
-          if (Test-Path dist/TensionEditor-windows-x64.zip) {
-            Remove-Item dist/TensionEditor-windows-x64.zip
-          }
-          Compress-Archive -Path dist/TensionEditor -DestinationPath dist/TensionEditor-windows-x64.zip
-          Add-Type -AssemblyName System.IO.Compression.FileSystem
-          $archive = [System.IO.Compression.ZipFile]::OpenRead((Resolve-Path dist/TensionEditor-windows-x64.zip))
-          $names = $archive.Entries | ForEach-Object { $_.FullName }
-          $archive.Dispose()
-          $names | Write-Output
-          $exe = @($names | Where-Object { $_ -match '(^|/)TensionEditor\.exe$' })
-          if ($exe.Count -ne 1) {
-            throw "Windows CI did not build TensionEditor.exe into TensionEditor-windows-x64.zip"
-          }
-          Write-Output "Windows CI built $($exe[0])"
+          python scripts/package_editor.py `
+            --executable build-release/bin/TensionEditor.exe `
+            --runtime build-release/bin/TensionRuntime.exe `
+            --source-root . `
+            --destination dist/Tension
+          Compress-Archive -Path dist/Tension -DestinationPath dist/Tension-windows-x64.zip -Force
 
-      - name: Upload Windows editor
+      - name: Upload Windows package
         uses: actions/upload-artifact@v4
         with:
-          name: TensionEditor-windows-x64
-          path: dist/TensionEditor-windows-x64.zip
+          name: Tension-windows-x64
+          path: dist/Tension-windows-x64.zip
           if-no-files-found: error
 
   release:
@@ -135,31 +119,33 @@ jobs:
         with:
           path: dist
 
-      - name: Publish editor release
+      - name: Publish release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           sed -e 's/^[[:space:]]*//' > release-notes.md <<'EOF'
-          ## Tension Editor
+          ## Tension
 
-          Double-click builds from `main`.
+          Builds from `main`. Each zip holds the editor, the game runtime, sample projects, and documentation.
 
-          - Windows: download `TensionEditor-windows-x64.zip`, extract it, and double-click `TensionEditor.exe`. `vulkan-1.dll` is in the same folder. The editor window stays open until you close it. A failure is written to `TensionEditor.log` beside the executable. If Vulkan cannot draw, the window stays open and the console panel shows the error.
-          - Linux: download `TensionEditor-linux-x64.zip`, extract it, and double-click `TensionEditor.desktop`.
+          - Windows: extract `Tension-windows-x64.zip` and double-click `TensionEditor.exe`.
+          - Linux: extract `Tension-linux-x64.zip` and double-click `TensionEditor.desktop`.
+
+          Requires a GPU driver with Vulkan 1.2. Start with `docs/GettingStarted.md`.
           EOF
           repo="${{ github.repository }}"
-          windows_zip="dist/TensionEditor-windows-x64/TensionEditor-windows-x64.zip"
-          linux_zip="dist/TensionEditor-linux-x64/TensionEditor-linux-x64.zip"
+          windows_zip="dist/Tension-windows-x64/Tension-windows-x64.zip"
+          linux_zip="dist/Tension-linux-x64/Tension-linux-x64.zip"
           if gh release view tension-editor --repo "$repo" >/dev/null 2>&1; then
             gh release upload tension-editor --repo "$repo" --clobber "$windows_zip" "$linux_zip"
             gh release edit tension-editor --repo "$repo" \
               --target "${{ github.sha }}" \
-              --title "Tension Editor" \
+              --title "Tension" \
               --notes-file release-notes.md
           else
             gh release create tension-editor --repo "$repo" \
               --target "${{ github.sha }}" \
-              --title "Tension Editor" \
+              --title "Tension" \
               --notes-file release-notes.md \
               "$windows_zip" "$linux_zip"
           fi

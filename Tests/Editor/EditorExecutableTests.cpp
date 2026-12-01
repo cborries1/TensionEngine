@@ -51,9 +51,9 @@ TEST_CASE("TensionEditor is a windowed executable")
 	CHECK(WindowsSubsystem(TENSION_EDITOR_EXECUTABLE) == WindowsGuiSubsystem);
 }
 
-TEST_CASE("TensionRuntime keeps a console")
+TEST_CASE("An exported game opens without a console window")
 {
-	CHECK(WindowsSubsystem(TENSION_RUNTIME_EXECUTABLE) == WindowsConsoleSubsystem);
+	CHECK(WindowsSubsystem(TENSION_RUNTIME_EXECUTABLE) == WindowsGuiSubsystem);
 }
 
 #endif

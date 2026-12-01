@@ -1,5 +1,6 @@
 #include "Tension/Renderer/Mesh.h"
 
+#include <atomic>
 #include <cmath>
 #include <cstddef>
 
@@ -10,6 +11,12 @@ namespace Tension
 	static_assert(offsetof(MeshVertex, Normal) == 12, "Normal follows a packed vec3 position");
 	static_assert(offsetof(MeshVertex, Tangent) == 24, "Tangent follows a packed vec3 normal");
 	static_assert(offsetof(MeshVertex, TexCoord) == 40, "TexCoord follows a packed vec4 tangent");
+
+	std::uint64_t NextAssetRevision()
+	{
+		static std::atomic<std::uint64_t> s_Revision{0};
+		return ++s_Revision;
+	}
 
 	Bounds Mesh::ComputeBounds(const Mat4& instanceTransform) const
 	{

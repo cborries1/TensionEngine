@@ -1,197 +1,203 @@
 #include "RuntimeLayer.h"
 
 #include "Tension/Core/Application.h"
-#include "Tension/Core/FaultGuard.h"
 #include "Tension/Core/Log.h"
-#include "Tension/Platform/GraphicsDevice.h"
+#include "Tension/ImGui/GameUi.h"
+#include "Tension/ImGui/ImGuiLayer.h"
+#include "Tension/ImGui/ImGuiRenderer.h"
 #include "Tension/Platform/Window.h"
-#include "Tension/Renderer/Renderer.h"
-#include "Tension/Renderer/ScenePicture.h"
+#include "Tension/Renderer/GraphicsContext.h"
+#include "Tension/Renderer/SceneRenderer.h"
 #include "Tension/Scene/SceneDocument.h"
 #include "Tension/Scene/SceneView.h"
+
+#include <imgui.h>
 
 namespace Tension
 {
 
 	RuntimeLayer::RuntimeLayer(std::filesystem::path scenePath) : Layer("Runtime"), m_ScenePath(std::move(scenePath)) {}
 
-	RuntimeLayer::~RuntimeLayer() = default;
+	RuntimeLayer::~RuntimeLayer()
+	{
+		m_Audio.ClosePlayback();
+	}
+
+	bool RuntimeLayer::LoadScene(const std::filesystem::path& path)
+	{
+		const SceneDocumentResult loaded = SceneDocument::Load(m_Scene, path);
+		if (!loaded.Ok)
+		{
+			m_LastError = path.generic_string() + ": " + (loaded.Error.empty() ? "scene was not loaded" : loaded.Error);
+			TN_ERROR("{}", m_LastError);
+			return false;
+		}
+
+		m_ScenePath = path;
+		m_AssetRoot = path.parent_path();
+		m_Loaded = true;
+		m_SoundsStarted = false;
+		m_Audio.Stop();
+		TN_INFO("Playing scene {}", path.generic_string());
+		return true;
+	}
+
+	void RuntimeLayer::StartSounds()
+	{
+		m_SoundsStarted = true;
+		std::string error;
+		const std::vector<PlaySound> sounds = CollectPlaySounds(m_Scene, m_Sounds, m_AssetRoot, error);
+		if (!error.empty())
+			TN_WARN("{}", error);
+		for (const PlaySound& sound : sounds)
+		{
+			if (sound.Clip != nullptr)
+				m_Audio.Start(*sound.Clip, sound.Volume, sound.Loop);
+		}
+	}
+
+	void RuntimeLayer::PlayRequestedSounds()
+	{
+		for (const SoundRequest& request : m_Scene.TakeSoundRequests())
+		{
+			const std::filesystem::path path = ResolveSceneAsset(request.Path, m_AssetRoot);
+			if (path.empty())
+			{
+				TN_WARN("PlaySound: {} was not found", request.Path);
+				continue;
+			}
+			std::string error;
+			if (const AudioClip* clip = m_Sounds.Load(path, error))
+				m_Audio.Start(*clip, request.Volume, request.Loop);
+			else
+				TN_WARN("PlaySound: {}", error);
+		}
+	}
 
 	void RuntimeLayer::OnUpdate(Timestep timestep)
 	{
+		Application& application = Application::Get();
+		const bool headless = application.GetSpec().Headless;
 		if (!m_Started)
 		{
 			m_Started = true;
-			if (!m_ScenePath.empty())
+			if (!m_ScenePath.empty() && !LoadScene(m_ScenePath) && headless)
 			{
-				const SceneDocumentResult loaded = SceneDocument::Load(m_Scene, m_ScenePath);
-				if (!loaded.Ok)
-				{
-					m_LastError = loaded.Error.empty() ? "Scene was not loaded" : loaded.Error;
-					TN_ERROR("{}", m_LastError);
-					Application::Get().SetExitCode(1);
-					Application::Get().Close();
-					return;
-				}
-
-				m_Loaded = true;
-				TN_INFO("Playing scene {}", m_ScenePath.string());
+				application.SetExitCode(1);
+				application.Close();
+				return;
+			}
+			if (!headless)
+			{
+				std::string error;
+				if (!m_Audio.OpenPlayback(error))
+					TN_WARN("Audio playback is unavailable: {}", error);
 			}
 		}
 
-		if (m_Loaded || m_ScenePath.empty())
-			m_Scene.OnUpdate(timestep);
+		if (!m_Loaded && !m_ScenePath.empty())
+			return;
 
-		if (!Application::Get().GetSpec().Headless && (m_Loaded || m_ScenePath.empty()) && !m_SoundStarted)
+		Window* window = application.GetWindow();
+		if (window != nullptr)
 		{
-			m_SoundStarted = true;
-			std::string soundError;
-			const std::filesystem::path root =
-				m_ScenePath.empty() ? std::filesystem::path{} : m_ScenePath.parent_path();
-			const std::vector<PlaySound> sounds = CollectPlaySounds(m_Scene, m_Sounds, root, soundError);
-			if (!soundError.empty())
-				TN_WARN("{}", soundError);
-			if (!sounds.empty())
+			const InputState& input = window->GetInput();
+			if ((input.WasKeyPressed(Key::Enter) && input.IsKeyDown(Key::LeftAlt)) || input.WasKeyPressed(Key::F11))
+				window->SetFullscreen(!window->IsFullscreen());
+			m_Scene.SetInput(&input);
+			m_Scene.SetViewSize(
+				Vector2(static_cast<float>(window->GetWidth()), static_cast<float>(window->GetHeight())));
+		}
+
+		m_Scene.OnUpdate(timestep);
+
+		if (!headless)
+		{
+			if (!m_SoundsStarted)
+				StartSounds();
+			PlayRequestedSounds();
+		}
+		else
+			m_Scene.TakeSoundRequests();
+
+		if (const std::optional<std::string> request = m_Scene.TakeSceneRequest())
+		{
+			const std::filesystem::path next = ResolveSceneAsset(*request, m_AssetRoot);
+			if (next.empty())
+				TN_ERROR("LoadScene: {} was not found", *request);
+			else
+				LoadScene(next);
+		}
+
+		if (m_Scene.IsQuitRequested())
+			application.Close();
+	}
+
+	void RuntimeLayer::OnImGuiRender()
+	{
+		Application& application = Application::Get();
+		GraphicsContext* graphics = application.GetGraphics();
+		Window* window = application.GetWindow();
+		ImGuiLayer* imgui = application.GetImGui();
+		if (graphics == nullptr || window == nullptr)
+			return;
+
+		const ImGuiIO& io = ImGui::GetIO();
+		ImDrawList* background = ImGui::GetBackgroundDrawList();
+		ImDrawList* foreground = ImGui::GetForegroundDrawList();
+
+		if (!m_LastError.empty() && !m_Loaded)
+		{
+			const ImVec2 size = io.DisplaySize;
+			background->AddRectFilled(ImVec2(0.0f, 0.0f), size, IM_COL32(24, 25, 28, 255));
+			const std::string message = "The game could not start.\n\n" + m_LastError;
+			foreground->AddText(ImVec2(40.0f, 40.0f), IM_COL32(238, 92, 86, 255), message.c_str());
+			return;
+		}
+
+		if (m_Renderer == nullptr && !m_RendererFailed)
+		{
+			auto renderer = std::make_unique<SceneRenderer>(graphics->GetDevice());
+			std::string error;
+			if (renderer->Initialize(error))
+				m_Renderer = std::move(renderer);
+			else
 			{
-				if (!m_Audio.OpenPlayback(soundError))
-					TN_WARN("{}", soundError.empty() ? "Sound playback device did not open" : soundError);
-				else
-				{
-					for (const PlaySound& sound : sounds)
-					{
-						if (sound.Clip != nullptr)
-							m_Audio.Start(*sound.Clip, sound.Volume, sound.Loop);
-					}
-				}
+				m_RendererFailed = true;
+				m_LastError = "Renderer failed: " + error;
+				TN_ERROR("{}", m_LastError);
 			}
 		}
-
-		Present();
-	}
-
-	void RuntimeLayer::AcquireJob(void* data)
-	{
-		auto* layer = static_cast<RuntimeLayer*>(data);
-		layer->m_Device = GraphicsDevice::Create(GraphicsApi::Vulkan);
-		layer->m_Renderer = std::make_unique<Renderer>(*layer->m_Device);
-		if (layer->m_Device->TryAcquire())
-			layer->m_DeviceStatus = "Vulkan device acquired";
-		else
-			layer->m_DeviceStatus = std::string(layer->m_Device->AcquireError());
-	}
-
-	void RuntimeLayer::EnsureDevice()
-	{
-		if (m_AcquireAttempted || m_DeviceAbandoned)
-			return;
-
-		m_AcquireAttempted = true;
-		std::string fault;
-		if (!FaultGuard::Run(&RuntimeLayer::AcquireJob, this, fault))
-		{
-			m_DeviceAbandoned = true;
-			m_Renderer.reset();
-			m_Device.reset();
-			m_DeviceStatus = fault.empty() ? "Vulkan device fault" : fault;
-			TN_ERROR("{}", m_DeviceStatus);
-			return;
-		}
-
-		if (m_Device != nullptr && m_Device->IsAcquired())
-			TN_INFO("{}", m_DeviceStatus);
-		else
-			TN_WARN("{}", m_DeviceStatus);
-	}
-
-	void RuntimeLayer::SubmitJob(void* data)
-	{
-		auto* layer = static_cast<RuntimeLayer*>(data);
-		layer->m_PresentedValid = false;
-		if (layer->m_Device == nullptr || layer->m_Renderer == nullptr || !layer->m_Device->IsAcquired())
-			return;
-
-		Window* window = Application::Get().GetWindow();
-		if (window == nullptr || window->GetWidth() == 0 || window->GetHeight() == 0)
+		if (m_Renderer == nullptr)
 			return;
 
 		const std::uint32_t width = window->GetWidth();
 		const std::uint32_t height = window->GetHeight();
-		const float aspect = static_cast<float>(width) / static_cast<float>(height);
-		Camera camera;
-		if (!MakePlayCamera(layer->m_Scene, aspect, camera))
-			camera = DefaultSceneCamera(aspect);
-
-		std::string worldError;
-		const std::filesystem::path root =
-			layer->m_ScenePath.empty() ? std::filesystem::path{} : layer->m_ScenePath.parent_path();
-		const RenderWorld world = BuildSceneFrame(layer->m_Scene, layer->m_Meshes, layer->m_Environments, camera, width,
-												  height, root, worldError);
-		if (!worldError.empty())
-			TN_WARN("{}", worldError);
-
-		const RenderSubmission submission = layer->m_Renderer->Draw(world);
-		if (submission.Gpu != GpuSubmitStatus::Submitted)
-			return;
-
-		const std::size_t byteCount = static_cast<std::size_t>(width) * static_cast<std::size_t>(height) * 4;
-		std::vector<std::uint8_t> pixels(byteCount);
-		std::string readError;
-		if (!layer->m_Device->ReadPresentedImage(pixels.data(), width, height, readError))
-		{
-			TN_WARN("{}", readError.empty() ? "Vulkan frame readback failed" : readError);
-			return;
-		}
-
-		layer->m_Presented = std::move(pixels);
-		layer->m_PresentedWidth = width;
-		layer->m_PresentedHeight = height;
-		layer->m_PresentedValid = true;
-	}
-
-	void RuntimeLayer::Present()
-	{
-		Window* window = Application::Get().GetWindow();
-		if (window == nullptr || window->GetWidth() == 0 || window->GetHeight() == 0)
-			return;
-
-		const std::uint32_t width = window->GetWidth();
-		const std::uint32_t height = window->GetHeight();
-		const float aspect = static_cast<float>(width) / static_cast<float>(height);
+		const float aspect = static_cast<float>(width) / static_cast<float>(std::max(height, 1u));
 		Camera camera;
 		if (!MakePlayCamera(m_Scene, aspect, camera))
 			camera = DefaultSceneCamera(aspect);
 
-		std::string worldError;
-		const std::filesystem::path root = m_ScenePath.empty() ? std::filesystem::path{} : m_ScenePath.parent_path();
-		const RenderWorld world =
-			BuildSceneFrame(m_Scene, m_Meshes, m_Environments, camera, width, height, root, worldError);
-		if (!worldError.empty())
-			TN_WARN("{}", worldError);
-
-		if (!m_DeviceAbandoned)
+		SceneAssets assets;
+		assets.Meshes = &m_Meshes;
+		assets.Textures = &m_Textures;
+		assets.Environments = &m_Environments;
+		assets.AssetRoot = m_AssetRoot;
+		std::string error;
+		const RenderScene scene = BuildRenderScene(m_Scene, assets, camera, Entity{}, error);
+		if (error != m_LoggedRenderError)
 		{
-			EnsureDevice();
-			std::string fault;
-			if (!FaultGuard::Run(&RuntimeLayer::SubmitJob, this, fault))
-			{
-				m_DeviceAbandoned = true;
-				m_PresentedValid = false;
-				m_Renderer.reset();
-				m_Device.reset();
-				m_DeviceStatus = fault.empty() ? "Vulkan frame fault" : fault;
-				TN_ERROR("{}", m_DeviceStatus);
-			}
+			m_LoggedRenderError = error;
+			if (!error.empty())
+				TN_WARN("{}", error);
 		}
 
-		if (m_PresentedValid && m_PresentedWidth == width && m_PresentedHeight == height)
-		{
-			window->PresentPixels(m_Presented.data(), width, height);
-			return;
-		}
+		m_Renderer->Render(scene, width, height);
+		background->AddImage(ImGuiRenderer::ToTextureId(m_Renderer->GetOutput()), ImVec2(0.0f, 0.0f), io.DisplaySize);
 
-		std::vector<std::uint8_t> pixels(static_cast<std::size_t>(width) * static_cast<std::size_t>(height) * 4);
-		RasterizeScenePicture(world, pixels.data(), width, height);
-		window->PresentPixels(pixels.data(), width, height);
+		ImFont* font = imgui != nullptr ? imgui->GetFont(FontRole::Regular) : nullptr;
+		const float scale = io.DisplayFramebufferScale.x > 0.0f ? 1.0f / io.DisplayFramebufferScale.x : 1.0f;
+		DrawGameUi(foreground, font, Vector2(0.0f), scale, m_Scene.GetUiCommands());
 	}
 
 } // namespace Tension

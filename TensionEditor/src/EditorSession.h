@@ -3,9 +3,12 @@
 #include "EditorViewport.h"
 
 #include "Tension/Audio/SoundLibrary.h"
+#include "Tension/Core/GameConfig.h"
 #include "Tension/Core/Timestep.h"
 #include "Tension/Renderer/Bounds.h"
 #include "Tension/Renderer/EnvironmentLibrary.h"
+#include "Tension/Renderer/RenderScene.h"
+#include "Tension/Renderer/TextureLibrary.h"
 #include "Tension/Scene/Components.h"
 
 #include <cstdint>
@@ -20,7 +23,7 @@ namespace Tension::Editor
 
 	// Authoring session shared by the command file and the graphical editor.
 	// Play runs Scene::OnUpdate. Stop restores the scene from the moment play began.
-	// Editing commands fail while play is active. The viewport pointer still orbits the camera.
+	// Editing commands fail while play is active. The camera can still move.
 	class EditorSession
 	{
 	public:
@@ -48,6 +51,29 @@ namespace Tension::Editor
 		{
 			return m_Playing;
 		}
+		bool IsPaused() const
+		{
+			return m_Paused;
+		}
+		// A paused play session keeps its state and does not update until resumed or stepped.
+		void SetPaused(bool paused);
+
+		MeshLibrary& GetMeshes()
+		{
+			return m_Meshes;
+		}
+		TextureLibrary& GetTextures()
+		{
+			return m_Textures;
+		}
+		EnvironmentLibrary& GetEnvironments()
+		{
+			return m_Environments;
+		}
+		SoundLibrary& GetSounds()
+		{
+			return m_Sounds;
+		}
 		const std::string& GetLastError() const
 		{
 			return m_LastError;
@@ -68,6 +94,8 @@ namespace Tension::Editor
 		Entity CreateShape(PrimitiveShape shape);
 		Entity CreateCamera();
 		Entity CreateLight();
+		Entity CreatePointLight();
+		Entity CreateSpotLight();
 		Entity CreatePrefab(std::string name);
 		Entity DuplicateSelection();
 		bool Select(Entity entity);
@@ -116,6 +144,15 @@ namespace Tension::Editor
 		bool RemoveMesh();
 		bool SetCamera(CameraComponent camera);
 		bool SetLight(DirectionalLightComponent light);
+		bool SetPointLight(PointLightComponent light);
+		bool SetSpotLight(SpotLightComponent light);
+		// Removes a component from the selection by its TypeName, for example "PointLight".
+		// "Collider" removes every collider. Transform cannot be removed.
+		bool RemoveComponentByName(std::string_view typeName);
+		bool SetSettings(const SceneSettings& settings);
+		// Rereads every script whose name is a .lua file under the asset root. Returns how many changed.
+		// Play calls this first, so edits saved in an external editor run without re-assigning the file.
+		int ReloadScriptFiles();
 		bool SetMaterial(MaterialComponent material);
 		bool RemoveMaterial();
 		bool SetGravity(Vector3 gravity);
@@ -158,13 +195,21 @@ namespace Tension::Editor
 		void Tick(Timestep timestep);
 		bool StepPlay(float seconds);
 
-		std::optional<GizmoHit> PickTranslate(const GizmoRay& ray) const;
-		bool TranslateSelection(const GizmoRay& start, const GizmoRay& current);
-		ViewportAction ApplyViewportPointer(const ViewportPointer& pointer);
+		// Sets the input scripts read and the size of the game view during play.
+		void SetPlayInput(const InputState* input, Vector2 viewSize);
+		// Sounds, quit requests, and scene requests from scripts since the last call.
+		std::vector<SoundRequest> TakePlaySounds();
 
-		RenderWorld BuildRenderWorld(std::string& error);
+		// Selects the entity under a viewport pixel, or clears the selection. Works during play.
+		bool PickAt(float x, float y);
 
-		bool ExportRuntime(const std::filesystem::path& directory, const std::filesystem::path& runtimeExecutable);
+		// The scene from the editor camera, or from the scene camera while playing.
+		// The selection is outlined while editing.
+		RenderScene BuildRenderScene(std::string& error);
+
+		// Saves the scene, then exports the project as a standalone game. See ExportGame.
+		bool ExportRuntime(const std::filesystem::path& directory, const std::filesystem::path& runtimeExecutable,
+						   const GameConfig& config = {});
 
 		std::filesystem::path ResolveAsset(const std::filesystem::path& path) const;
 
@@ -203,12 +248,14 @@ namespace Tension::Editor
 		bool RequireEdit();
 		void SyncPlayCamera();
 		bool RequireSelection();
+		bool HandleSceneRequest();
 		void RememberSelection();
 		void RestoreSelection();
 
 		Scene m_Scene;
 		EditorViewport m_Viewport;
 		MeshLibrary m_Meshes;
+		TextureLibrary m_Textures;
 		EnvironmentLibrary m_Environments;
 		SoundLibrary m_Sounds;
 		std::filesystem::path m_AssetRoot;
@@ -219,16 +266,15 @@ namespace Tension::Editor
 		bool m_SelectionPrefab = false;
 		bool m_HasPlaySelection = false;
 		bool m_Playing = false;
+		bool m_Paused = false;
 		bool m_Dirty = false;
 		std::string m_LastError;
 		std::string m_SavedDocument;
 		std::vector<EditorSnapshot> m_Undo;
 		std::vector<EditorSnapshot> m_Redo;
 		std::optional<EditorSnapshot> m_BatchBefore;
-		std::optional<EditorSnapshot> m_PointerBefore;
 		int m_UndoBatch = 0;
 		bool m_BatchChanged = false;
-		bool m_PointerChanged = false;
 		bool m_Restoring = false;
 	};
 

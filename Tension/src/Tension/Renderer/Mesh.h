@@ -34,9 +34,15 @@ namespace Tension
 		std::vector<MeshPrimitive> Primitives;
 		std::vector<PbrMaterial> Materials;
 		std::vector<Texture> Textures;
+		// Unique per imported or generated asset. A reimport gets a new revision so GPU copies refresh.
+		std::uint64_t Revision = 0;
 
+		// Exact bounds of every vertex under instanceTransform.
 		Bounds ComputeBounds(const Mat4& instanceTransform) const;
 	};
+
+	// A process-wide counter for Mesh::Revision and other asset revisions. Never returns 0.
+	std::uint64_t NextAssetRevision();
 
 	// Replaces each tangent with a basis derived from positions, normals, and texture coordinates.
 	void GenerateTangents(MeshPrimitive& primitive);

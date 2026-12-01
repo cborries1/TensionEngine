@@ -343,7 +343,12 @@ namespace Tension
 			return false;
 		}
 
-		m_Lighting = {};
+		m_Settings = {};
+		m_Time = 0.0;
+		m_UiCommands.clear();
+		m_SoundRequests.clear();
+		m_SceneRequest.reset();
+		m_QuitRequested = false;
 		return true;
 	}
 
@@ -962,21 +967,58 @@ namespace Tension
 		return m_Physics.GetGravity();
 	}
 
-	void Scene::SetLighting(const SceneLighting& lighting)
+	void Scene::SetSettings(const SceneSettings& settings)
 	{
-		m_Lighting = lighting;
+		m_Settings = settings;
+	}
+
+	const InputState& Scene::GetInput() const
+	{
+		static const InputState s_NoInput;
+		return m_Input != nullptr ? *m_Input : s_NoInput;
+	}
+
+	void Scene::DrawUi(UiCommand command)
+	{
+		// A script that draws in a loop without bound would otherwise grow this every frame.
+		constexpr std::size_t MaxUiCommands = 4096;
+		if (m_UiCommands.size() < MaxUiCommands)
+			m_UiCommands.push_back(std::move(command));
+	}
+
+	void Scene::RequestSound(SoundRequest request)
+	{
+		constexpr std::size_t MaxSoundRequests = 256;
+		if (m_SoundRequests.size() < MaxSoundRequests)
+			m_SoundRequests.push_back(std::move(request));
+	}
+
+	std::vector<SoundRequest> Scene::TakeSoundRequests()
+	{
+		std::vector<SoundRequest> requests;
+		requests.swap(m_SoundRequests);
+		return requests;
+	}
+
+	std::optional<std::string> Scene::TakeSceneRequest()
+	{
+		std::optional<std::string> request;
+		request.swap(m_SceneRequest);
+		return request;
 	}
 
 	void Scene::OnUpdate(Timestep timestep)
 	{
 		m_LastScriptError.clear();
+		m_UiCommands.clear();
 		const float seconds = std::max(timestep.GetSeconds(), 0.0f);
+		m_Time += seconds;
 		RunCreates();
 		RunUpdates(seconds);
 		RunCreates();
 		for (auto& entry : m_Scripts)
 		{
-			if (entry.second.Created)
+			if (entry.second.Created && !entry.second.Halted)
 				entry.second.CanUpdate = true;
 		}
 		Simulate(seconds);
@@ -1154,7 +1196,8 @@ namespace Tension
 		const std::string source = script.Source;
 		runtime = {};
 		runtime.Source = source;
-		const std::optional<std::uint64_t> loaded = m_ScriptHost.LoadScript(source);
+		const std::string name = script.Name.empty() ? GetTag(entity) : script.Name;
+		const std::optional<std::uint64_t> loaded = m_ScriptHost.LoadScript(source, name);
 		if (!loaded.has_value())
 		{
 			runtime.Failed = true;
@@ -1179,7 +1222,19 @@ namespace Tension
 		const bool ok = argument.has_value() ? m_ScriptHost.Call(found->second.HostId, function, *argument)
 											 : m_ScriptHost.Call(found->second.HostId, function);
 		if (!ok)
-			NoteScriptFailure(m_ScriptHost.GetLastError());
+		{
+			// A failing OnUpdate would report the same error every frame. Stop that script's updates;
+			// the entity keeps running physics and the rest of the scene keeps playing.
+			if (function == "OnUpdate")
+			{
+				found->second.CanUpdate = false;
+				found->second.Halted = true;
+				NoteScriptFailure(m_ScriptHost.GetLastError() + "\n" + GetTag(entity) +
+								  ": OnUpdate stopped after this error");
+			}
+			else
+				NoteScriptFailure(m_ScriptHost.GetLastError());
+		}
 		return ok;
 	}
 
@@ -1324,6 +1379,18 @@ namespace Tension
 	template MaterialComponent* Scene::TryGetComponent(Entity);
 	template const MaterialComponent* Scene::TryGetComponent(Entity) const;
 	template void Scene::RemoveComponent<MaterialComponent>(Entity);
+
+	template PointLightComponent& Scene::AddComponent(Entity, PointLightComponent);
+	template bool Scene::HasComponent<PointLightComponent>(Entity) const;
+	template PointLightComponent* Scene::TryGetComponent(Entity);
+	template const PointLightComponent* Scene::TryGetComponent(Entity) const;
+	template void Scene::RemoveComponent<PointLightComponent>(Entity);
+
+	template SpotLightComponent& Scene::AddComponent(Entity, SpotLightComponent);
+	template bool Scene::HasComponent<SpotLightComponent>(Entity) const;
+	template SpotLightComponent* Scene::TryGetComponent(Entity);
+	template const SpotLightComponent* Scene::TryGetComponent(Entity) const;
+	template void Scene::RemoveComponent<SpotLightComponent>(Entity);
 
 	template SoundComponent& Scene::AddComponent(Entity, SoundComponent);
 	template bool Scene::HasComponent<SoundComponent>(Entity) const;

@@ -1,26 +1,40 @@
 #pragma once
 
+#include "EditorCommands.h"
 #include "EditorConsole.h"
 #include "EditorSession.h"
 
 #include "Tension/Audio/AudioDevice.h"
 #include "Tension/Core/Layer.h"
 #include "Tension/Core/Log.h"
-#include "Tension/Platform/GraphicsDevice.h"
-#include "Tension/Renderer/Renderer.h"
 
 #include <cstdint>
+#include <filesystem>
 #include <memory>
 #include <string>
 #include <string_view>
-#include <vector>
+
+namespace Tension
+{
+	class GraphicsContext;
+	class SceneRenderer;
+} // namespace Tension
 
 namespace Tension::Editor
 {
 
-	// Runs the editor session. --scene loads a scene, --commands runs a command file, and --play
-	// enters play after those commands. A windowed run draws the editor interface.
-	// Headless runs do not open a window.
+	class EditorInterface;
+
+	// Per-user folder for recent files and the window layout (%APPDATA%/Tension on Windows,
+	// ~/Library/Application Support/Tension on macOS, ~/.config/tension on Linux).
+	std::filesystem::path EditorSettingsDirectory();
+
+	// Runs the editor. Command-line options:
+	//   --scene <file>      open a scene
+	//   --commands <file>   run an editor command file (see docs/Commands.md)
+	//   --play              enter play after the commands
+	//   --headless          no window; with --commands this is the automation mode
+	// The graphical editor opens when --headless is not given.
 	class EditorLayer : public Layer
 	{
 	public:
@@ -28,6 +42,8 @@ namespace Tension::Editor
 		~EditorLayer() override;
 
 		void OnUpdate(Timestep timestep) override;
+		void OnImGuiRender() override;
+		bool OnCloseRequested() override;
 
 		EditorSession& GetSession()
 		{
@@ -42,39 +58,33 @@ namespace Tension::Editor
 			return m_Console;
 		}
 
+		// Renders the session's current view to a PNG. Uses the window's GPU, or opens an offscreen
+		// GPU in headless mode.
+		bool Screenshot(const std::filesystem::path& path, std::uint32_t width, std::uint32_t height,
+						std::string& error);
+
 	private:
 		static void ReceiveLog(::Tension::LogLevel level, ::Tension::LogChannel channel, std::string_view message,
 							   void* user);
-		static void AcquireJob(void* data);
-		static void SubmitJob(void* data);
-		static bool RenderViewport(void* user, std::uint32_t width, std::uint32_t height,
-								   std::vector<std::uint8_t>& rgba);
 
 		bool RunStartup();
-		void EnsureDevice();
-		void AbandonDevice();
+		bool EnsureRenderer(std::string& error);
+		void UpdateAudio();
 		void NoteScriptError();
-		void UpdateSound();
 
 		EditorSession m_Session;
 		EditorConsole m_Console;
-		std::unique_ptr<GraphicsDevice> m_Device;
-		std::unique_ptr<Renderer> m_Renderer;
-		std::unique_ptr<class EditorInterface> m_Interface;
-		std::vector<std::uint8_t>* m_RenderTarget = nullptr;
-		std::uint32_t m_RenderWidth = 0;
-		std::uint32_t m_RenderHeight = 0;
-		bool m_RenderOk = false;
-		std::string m_DeviceStatus = "Vulkan device has not been queried";
-		std::string m_FrameError;
-		std::string m_LoggedFrameError;
-		std::string m_LoggedWorldError;
+		CommandHost m_CommandHost;
+		std::unique_ptr<EditorInterface> m_Interface;
+		std::unique_ptr<GraphicsContext> m_OffscreenGraphics;
+		std::unique_ptr<SceneRenderer> m_Renderer;
+		std::string m_GraphicsStatus;
 		std::string m_NotedScriptError;
 		AudioDevice m_Audio;
 		bool m_StartupDone = false;
-		bool m_AcquireAttempted = false;
-		bool m_DeviceAbandoned = false;
-		bool m_SoundStarted = false;
+		bool m_RendererFailed = false;
+		bool m_WasPlaying = false;
+		bool m_LoadedScene = false;
 	};
 
 } // namespace Tension::Editor

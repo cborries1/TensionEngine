@@ -1,5 +1,6 @@
 #pragma once
 
+#include "Tension/Core/Input.h"
 #include "Tension/Core/Timestep.h"
 #include "Tension/Physics/PhysicsWorld.h"
 #include "Tension/Scene/Components.h"
@@ -26,13 +27,70 @@ namespace Tension
 		float Distance = 0.0f;
 	};
 
-	// Environment path is a Radiance HDR relative to the scene asset root.
-	// An empty path uses the renderer's neutral image-based light.
-	// Exposure scales the linear HDR color before ACES tonemapping.
-	struct SceneLighting
+	enum class ToneMapping : std::uint8_t
 	{
+		Aces = 0,
+		AgX,
+		None
+	};
+
+	// Scene-wide environment, shadow, and post-processing settings. Saved with the scene.
+	struct SceneSettings
+	{
+		// A Radiance HDR (.hdr) path relative to the scene file. Empty uses the procedural sky,
+		// which follows the scene's directional light.
 		std::string Environment;
+		// Scales image-based light and the visible sky.
+		float EnvironmentIntensity = 1.0f;
+		// Rotation of the environment around +Y, in radians.
+		float EnvironmentRotation = 0.0f;
+		bool ShowSky = true;
+		// Linear RGB drawn behind the scene when the sky is hidden.
+		Vector3 BackgroundColor{0.1f, 0.1f, 0.12f};
+
+		bool Shadows = true;
+		float ShadowDistance = 80.0f;
+		// Shadow filter radius in shadow-map texels.
+		float ShadowSoftness = 2.0f;
+
+		// Scales the linear HDR color before tonemapping.
 		float Exposure = 1.0f;
+		ToneMapping Tonemap = ToneMapping::Aces;
+		bool Bloom = true;
+		float BloomStrength = 0.04f;
+		bool AmbientOcclusion = true;
+		float AmbientOcclusionRadius = 0.5f;
+		float AmbientOcclusionIntensity = 1.5f;
+		bool AntiAliasing = true;
+		float Vignette = 0.15f;
+	};
+
+	// One element of the in-game interface a script drew this frame. Positions are pixels from the
+	// top-left of the game view. Colors are display (sRGB) RGBA in [0, 1].
+	struct UiCommand
+	{
+		enum class Kind : std::uint8_t
+		{
+			Text,
+			Rect
+		};
+
+		Kind Type = Kind::Text;
+		std::string Text;
+		Vector2 Position{0.0f};
+		Vector2 Size{0.0f};
+		float FontSize = 24.0f;
+		Vector4 Color{1.0f};
+		// Text alignment relative to Position: 0 left, 0.5 centered, 1 right.
+		float Align = 0.0f;
+	};
+
+	// A sound a script started. Path is relative to the scene file.
+	struct SoundRequest
+	{
+		std::string Path;
+		float Volume = 1.0f;
+		bool Loop = false;
 	};
 
 	// Entities, components, prefabs, scripts, and the rigid-body simulation.
@@ -139,13 +197,56 @@ namespace Tension
 		void SetGravity(Vector3 gravity);
 		Vector3 GetGravity() const;
 
-		void SetLighting(const SceneLighting& lighting);
-		const SceneLighting& GetLighting() const
+		void SetSettings(const SceneSettings& settings);
+		const SceneSettings& GetSettings() const
 		{
-			return m_Lighting;
+			return m_Settings;
 		}
 
+		// Runs scripts and physics for one frame. UI commands from the previous frame are cleared first.
 		void OnUpdate(Timestep timestep);
+
+		// Host services for scripts. The host sets the input and view size before OnUpdate and reads
+		// the UI, sound, quit, and scene requests after it. A scene without input reads every key as up.
+		void SetInput(const InputState* input)
+		{
+			m_Input = input;
+		}
+		const InputState& GetInput() const;
+		void SetViewSize(Vector2 size)
+		{
+			m_ViewSize = size;
+		}
+		Vector2 GetViewSize() const
+		{
+			return m_ViewSize;
+		}
+		// Seconds of OnUpdate since the scene was created or cleared.
+		double GetTime() const
+		{
+			return m_Time;
+		}
+		const std::vector<UiCommand>& GetUiCommands() const
+		{
+			return m_UiCommands;
+		}
+		void DrawUi(UiCommand command);
+		void RequestSound(SoundRequest request);
+		std::vector<SoundRequest> TakeSoundRequests();
+		void RequestQuit()
+		{
+			m_QuitRequested = true;
+		}
+		bool IsQuitRequested() const
+		{
+			return m_QuitRequested;
+		}
+		// A script asked to load another scene file, relative to the current scene.
+		void RequestScene(std::string path)
+		{
+			m_SceneRequest = std::move(path);
+		}
+		std::optional<std::string> TakeSceneRequest();
 
 		const std::string& GetLastScriptError() const
 		{
@@ -171,6 +272,7 @@ namespace Tension
 			bool Created = false;
 			bool CanUpdate = false;
 			bool Failed = false;
+			bool Halted = false;
 		};
 		struct SimulatedBody
 		{
@@ -229,7 +331,14 @@ namespace Tension
 		PhysicsWorld m_Physics;
 		float m_PhysicsAccumulator = 0.0f;
 		std::string m_LastScriptError;
-		SceneLighting m_Lighting;
+		SceneSettings m_Settings;
+		const InputState* m_Input = nullptr;
+		Vector2 m_ViewSize{1280.0f, 720.0f};
+		double m_Time = 0.0;
+		std::vector<UiCommand> m_UiCommands;
+		std::vector<SoundRequest> m_SoundRequests;
+		std::optional<std::string> m_SceneRequest;
+		bool m_QuitRequested = false;
 	};
 
 } // namespace Tension

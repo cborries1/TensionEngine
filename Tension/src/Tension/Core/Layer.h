@@ -19,6 +19,14 @@ namespace Tension
 		{
 			(void)timestep;
 		}
+		// Called after every layer's OnUpdate, inside the Dear ImGui frame. Not called when headless
+		// or when the frame cannot be presented (for example, while the window is minimized).
+		virtual void OnImGuiRender() {}
+		// Called when the user closes the window. Return false to keep the application running.
+		virtual bool OnCloseRequested()
+		{
+			return true;
+		}
 
 		const std::string& GetName() const
 		{

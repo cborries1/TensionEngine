@@ -170,3 +170,140 @@ TEST_CASE("Scene document file load replaces the scene")
 	CHECK_FALSE(missing.Ok);
 	CHECK(loaded.FindEntity("Drop"));
 }
+
+TEST_CASE("Scene document round trips lights, materials, script names, and settings")
+{
+	Tension::Scene scene;
+	const Tension::Entity lamp = scene.CreateEntity("Lamp");
+	Tension::PointLightComponent point;
+	point.Color = {1.0f, 0.5f, 0.25f};
+	point.Intensity = 12.0f;
+	point.Range = 7.5f;
+	scene.AddComponent(lamp, point);
+
+	const Tension::Entity torch = scene.CreateEntity("Torch");
+	Tension::SpotLightComponent spot;
+	spot.Intensity = 30.0f;
+	spot.InnerAngle = 0.2f;
+	spot.OuterAngle = 0.6f;
+	scene.AddComponent(torch, spot);
+
+	const Tension::Entity sun = scene.CreateEntity("Sun");
+	Tension::DirectionalLightComponent directional;
+	directional.CastShadows = false;
+	scene.AddComponent(sun, directional);
+
+	const Tension::Entity floor = scene.CreateEntity("Floor");
+	Tension::MaterialComponent material;
+	material.Name = "Tiles";
+	material.BaseColorTexture = "textures/tiles.png";
+	material.UvScale = 8.0f;
+	material.Unlit = true;
+	scene.AddComponent(floor, material);
+	scene.SetScript(floor, "function OnCreate() end\n");
+	scene.TryGetComponent<Tension::ScriptComponent>(floor)->Name = "scripts/floor.lua";
+
+	Tension::SceneSettings settings;
+	settings.Environment = "sky/studio.hdr";
+	settings.EnvironmentIntensity = 0.5f;
+	settings.EnvironmentRotation = 1.25f;
+	settings.ShowSky = false;
+	settings.BackgroundColor = {0.2f, 0.3f, 0.4f};
+	settings.Shadows = false;
+	settings.ShadowDistance = 40.0f;
+	settings.ShadowSoftness = 3.0f;
+	settings.Exposure = 0.8f;
+	settings.Tonemap = Tension::ToneMapping::AgX;
+	settings.Bloom = false;
+	settings.BloomStrength = 0.1f;
+	settings.AmbientOcclusion = false;
+	settings.AmbientOcclusionRadius = 1.5f;
+	settings.AmbientOcclusionIntensity = 2.5f;
+	settings.AntiAliasing = false;
+	settings.Vignette = 0.4f;
+	scene.SetSettings(settings);
+
+	std::string text;
+	REQUIRE(Tension::SceneDocument::Write(scene, text).Ok);
+	Tension::Scene loaded;
+	const Tension::SceneDocumentResult read = Tension::SceneDocument::Read(loaded, text);
+	INFO(read.Error);
+	REQUIRE(read.Ok);
+
+	const Tension::PointLightComponent* loadedPoint =
+		loaded.TryGetComponent<Tension::PointLightComponent>(loaded.FindEntity("Lamp"));
+	REQUIRE(loadedPoint != nullptr);
+	CHECK(loadedPoint->Color.y == doctest::Approx(0.5f));
+	CHECK(loadedPoint->Intensity == doctest::Approx(12.0f));
+	CHECK(loadedPoint->Range == doctest::Approx(7.5f));
+	const Tension::SpotLightComponent* loadedSpot =
+		loaded.TryGetComponent<Tension::SpotLightComponent>(loaded.FindEntity("Torch"));
+	REQUIRE(loadedSpot != nullptr);
+	CHECK(loadedSpot->InnerAngle == doctest::Approx(0.2f));
+	CHECK(loadedSpot->OuterAngle == doctest::Approx(0.6f));
+	CHECK_FALSE(loaded.TryGetComponent<Tension::DirectionalLightComponent>(loaded.FindEntity("Sun"))->CastShadows);
+
+	const Tension::Entity loadedFloor = loaded.FindEntity("Floor");
+	const Tension::MaterialComponent* loadedMaterial = loaded.TryGetComponent<Tension::MaterialComponent>(loadedFloor);
+	REQUIRE(loadedMaterial != nullptr);
+	CHECK(loadedMaterial->Name == "Tiles");
+	CHECK(loadedMaterial->BaseColorTexture == "textures/tiles.png");
+	CHECK(loadedMaterial->UvScale == doctest::Approx(8.0f));
+	CHECK(loadedMaterial->Unlit);
+	CHECK(loaded.TryGetComponent<Tension::ScriptComponent>(loadedFloor)->Name == "scripts/floor.lua");
+
+	const Tension::SceneSettings& loadedSettings = loaded.GetSettings();
+	CHECK(loadedSettings.Environment == "sky/studio.hdr");
+	CHECK(loadedSettings.EnvironmentIntensity == doctest::Approx(0.5f));
+	CHECK(loadedSettings.EnvironmentRotation == doctest::Approx(1.25f));
+	CHECK_FALSE(loadedSettings.ShowSky);
+	CHECK(loadedSettings.BackgroundColor.z == doctest::Approx(0.4f));
+	CHECK_FALSE(loadedSettings.Shadows);
+	CHECK(loadedSettings.ShadowDistance == doctest::Approx(40.0f));
+	CHECK(loadedSettings.ShadowSoftness == doctest::Approx(3.0f));
+	CHECK(loadedSettings.Exposure == doctest::Approx(0.8f));
+	CHECK(loadedSettings.Tonemap == Tension::ToneMapping::AgX);
+	CHECK_FALSE(loadedSettings.Bloom);
+	CHECK(loadedSettings.BloomStrength == doctest::Approx(0.1f));
+	CHECK_FALSE(loadedSettings.AmbientOcclusion);
+	CHECK(loadedSettings.AmbientOcclusionRadius == doctest::Approx(1.5f));
+	CHECK(loadedSettings.AmbientOcclusionIntensity == doctest::Approx(2.5f));
+	CHECK_FALSE(loadedSettings.AntiAliasing);
+	CHECK(loadedSettings.Vignette == doctest::Approx(0.4f));
+
+	// A default scene writes no setting lines.
+	Tension::Scene plain;
+	std::string plainText;
+	REQUIRE(Tension::SceneDocument::Write(plain, plainText).Ok);
+	CHECK(plainText.find("setting") == std::string::npos);
+}
+
+TEST_CASE("Scene document reads older files and rejects bad settings")
+{
+	// A light line without the shadow flag, from before shadows could be turned off per light.
+	const char* older =
+		"tension-scene 1\ngravity 0 -9.81 0\nexposure 1\nentity\ntag \"Sun\"\nlight 1 1 1 2\nend-entity\n";
+	Tension::Scene scene;
+	const Tension::SceneDocumentResult read = Tension::SceneDocument::Read(scene, older);
+	INFO(read.Error);
+	REQUIRE(read.Ok);
+	const Tension::DirectionalLightComponent* light =
+		scene.TryGetComponent<Tension::DirectionalLightComponent>(scene.FindEntity("Sun"));
+	REQUIRE(light != nullptr);
+	CHECK(light->Intensity == doctest::Approx(2.0f));
+	CHECK(light->CastShadows);
+
+	Tension::Scene rejected;
+	CHECK_FALSE(Tension::SceneDocument::Read(rejected, "tension-scene 1\nsetting wobble 1\n").Ok);
+	CHECK_FALSE(Tension::SceneDocument::Read(rejected, "tension-scene 1\nsetting tonemap filmic\n").Ok);
+	CHECK_FALSE(Tension::SceneDocument::Read(rejected, "tension-scene 1\nsetting bloom-strength -1\n").Ok);
+	CHECK_FALSE(Tension::SceneDocument::Read(rejected, "tension-scene 1\nsetting background 1 2\n").Ok);
+
+	Tension::SceneSettings settings;
+	std::string error;
+	CHECK(Tension::SceneDocument::ApplySetting({"setting", "ao", "0"}, settings, error));
+	CHECK_FALSE(settings.AmbientOcclusion);
+	CHECK(Tension::SceneDocument::ApplySetting({"setting", "background", "0.1", "0.2", "0.3"}, settings, error));
+	CHECK(settings.BackgroundColor.y == doctest::Approx(0.2f));
+	CHECK_FALSE(Tension::SceneDocument::ApplySetting({"setting", "ao"}, settings, error));
+}

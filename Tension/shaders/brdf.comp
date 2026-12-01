@@ -1,0 +1,55 @@
+#version 450
+#extension GL_GOOGLE_include_directive : require
+#include "cubemap.glsl"
+
+layout(local_size_x = 8, local_size_y = 8, local_size_z = 1) in;
+
+layout(set = 0, binding = 384, rgba16f) uniform writeonly image2D uOutput;
+
+layout(push_constant) uniform BrdfConstants
+{
+	vec4 Params; // x size
+} uBrdf;
+
+const uint kSampleCount = 1024u;
+
+float VisibilitySmithGgx(float nDotV, float nDotL, float alpha)
+{
+	float alpha2 = alpha * alpha;
+	float ggxV = nDotL * sqrt(nDotV * nDotV * (1.0 - alpha2) + alpha2);
+	float ggxL = nDotV * sqrt(nDotL * nDotL * (1.0 - alpha2) + alpha2);
+	return 0.5 / max(ggxV + ggxL, 1e-6);
+}
+
+// Split-sum scale (r) and bias (g) indexed by (nDotV, roughness).
+void main()
+{
+	uint size = uint(uBrdf.Params.x);
+	if (gl_GlobalInvocationID.x >= size || gl_GlobalInvocationID.y >= size)
+		return;
+
+	float nDotV = (float(gl_GlobalInvocationID.x) + 0.5) / float(size);
+	float roughness = (float(gl_GlobalInvocationID.y) + 0.5) / float(size);
+	float alpha = roughness * roughness;
+	vec3 v = vec3(sqrt(1.0 - nDotV * nDotV), 0.0, nDotV);
+
+	float scale = 0.0;
+	float bias = 0.0;
+	for (uint i = 0u; i < kSampleCount; ++i)
+	{
+		vec3 h = ImportanceSampleGgx(Hammersley(i, kSampleCount), alpha);
+		vec3 l = normalize(2.0 * dot(v, h) * h - v);
+		float nDotL = clamp(l.z, 0.0, 1.0);
+		float nDotH = clamp(h.z, 0.0, 1.0);
+		float vDotH = clamp(dot(v, h), 0.0, 1.0);
+		if (nDotL <= 0.0)
+			continue;
+
+		// pdf = D * nDotH / (4 vDotH). The D term cancels against the BRDF.
+		float visibility = VisibilitySmithGgx(nDotV, nDotL, alpha) * 4.0 * nDotL * vDotH / max(nDotH, 1e-6);
+		float fresnel = pow(1.0 - vDotH, 5.0);
+		scale += (1.0 - fresnel) * visibility;
+		bias += fresnel * visibility;
+	}
+	imageStore(uOutput, ivec2(gl_GlobalInvocationID.xy), vec4(scale, bias, 0.0, 1.0) / vec4(vec2(float(kSampleCount)), 1.0, 1.0));
+}

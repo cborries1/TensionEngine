@@ -3,6 +3,7 @@
 #include "EditorSession.h"
 
 #include "Tension/Core/QuotedText.h"
+#include "Tension/Scene/SceneDocument.h"
 
 #include <charconv>
 #include <cmath>
@@ -128,21 +129,6 @@ namespace Tension::Editor
 			return std::format("{:.9g} {:.9g} {:.9g}", value.x, value.y, value.z);
 		}
 
-		const char* AxisName(GizmoAxis axis)
-		{
-			switch (axis)
-			{
-				case GizmoAxis::X:
-					return "x";
-				case GizmoAxis::Y:
-					return "y";
-				case GizmoAxis::Z:
-					return "z";
-			}
-
-			return "x";
-		}
-
 		Step Require(bool ok, const EditorSession& session)
 		{
 			if (!ok)
@@ -151,9 +137,220 @@ namespace Tension::Editor
 		}
 
 		Step Dispatch(EditorSession& session, const std::vector<std::string>& tokens,
-					  const std::filesystem::path& baseDirectory)
+					  const std::filesystem::path& baseDirectory, const CommandHost* host)
 		{
 			const std::string& command = tokens[0];
+
+			if (command == "create-point-light" || command == "create-spot-light")
+			{
+				if (tokens.size() != 1)
+					return Failed(command + " takes no arguments");
+				const Entity entity =
+					command == "create-point-light" ? session.CreatePointLight() : session.CreateSpotLight();
+				if (!entity)
+					return Failed(session.GetLastError());
+				return Done("ok " + EntityId(entity));
+			}
+
+			if (command == "set-light")
+			{
+				if (tokens.size() != 5 && tokens.size() != 6)
+					return Failed("set-light expects r g b intensity and an optional shadow flag");
+				float values[4] = {};
+				std::string error;
+				const std::vector<std::string> numbers(tokens.begin(), tokens.begin() + 5);
+				if (!ParseFloats(numbers, 1, 4, values, error))
+					return Failed(std::move(error));
+				DirectionalLightComponent light;
+				light.Color = Vector3(values[0], values[1], values[2]);
+				light.Intensity = values[3];
+				if (tokens.size() == 6 && !ParseFlag(tokens[5], light.CastShadows))
+					return Failed("set-light shadow flag must be 0 or 1");
+				return Require(session.SetLight(light), session);
+			}
+
+			if (command == "set-point-light")
+			{
+				float values[5] = {};
+				std::string error;
+				if (!ParseFloats(tokens, 1, 5, values, error))
+					return Failed(std::move(error));
+				PointLightComponent light;
+				light.Color = Vector3(values[0], values[1], values[2]);
+				light.Intensity = values[3];
+				light.Range = values[4];
+				return Require(session.SetPointLight(light), session);
+			}
+
+			if (command == "set-spot-light")
+			{
+				float values[7] = {};
+				std::string error;
+				if (!ParseFloats(tokens, 1, 7, values, error))
+					return Failed(std::move(error));
+				SpotLightComponent light;
+				light.Color = Vector3(values[0], values[1], values[2]);
+				light.Intensity = values[3];
+				light.Range = values[4];
+				light.InnerAngle = glm::radians(values[5]);
+				light.OuterAngle = glm::radians(values[6]);
+				return Require(session.SetSpotLight(light), session);
+			}
+
+			if (command == "set-camera")
+			{
+				if (tokens.size() != 5)
+					return Failed("set-camera expects field of view in degrees, near, far, and primary");
+				float values[3] = {};
+				std::string error;
+				const std::vector<std::string> numbers(tokens.begin(), tokens.begin() + 4);
+				if (!ParseFloats(numbers, 1, 3, values, error))
+					return Failed(std::move(error));
+				CameraComponent camera;
+				camera.FieldOfView = glm::radians(values[0]);
+				camera.NearPlane = values[1];
+				camera.FarPlane = values[2];
+				if (!ParseFlag(tokens[4], camera.Primary))
+					return Failed("set-camera primary must be 0 or 1");
+				return Require(session.SetCamera(camera), session);
+			}
+
+			if (command == "set-material-texture")
+			{
+				if (tokens.size() != 2 && tokens.size() != 3)
+					return Failed("set-material-texture expects a path and an optional UV scale");
+				const MaterialComponent* existing =
+					session.GetScene().TryGetComponent<MaterialComponent>(session.GetSelection());
+				MaterialComponent material = existing != nullptr ? *existing : MaterialComponent{};
+				material.BaseColorTexture = tokens[1];
+				if (tokens.size() == 3 && !ParseFloat(tokens[2], material.UvScale))
+					return Failed("set-material-texture UV scale must be a number");
+				return Require(session.SetMaterial(material), session);
+			}
+
+			if (command == "set-unlit")
+			{
+				if (tokens.size() != 2)
+					return Failed("set-unlit expects 0 or 1");
+				const MaterialComponent* existing =
+					session.GetScene().TryGetComponent<MaterialComponent>(session.GetSelection());
+				MaterialComponent material = existing != nullptr ? *existing : MaterialComponent{};
+				if (!ParseFlag(tokens[1], material.Unlit))
+					return Failed("set-unlit expects 0 or 1");
+				return Require(session.SetMaterial(material), session);
+			}
+
+			if (command == "remove-component")
+			{
+				if (tokens.size() != 2)
+					return Failed("remove-component expects a component name");
+				return Require(session.RemoveComponentByName(tokens[1]), session);
+			}
+
+			if (command == "setting")
+			{
+				SceneSettings settings = session.GetScene().GetSettings();
+				std::string error;
+				if (!SceneDocument::ApplySetting(tokens, settings, error))
+					return Failed(std::move(error));
+				return Require(session.SetSettings(settings), session);
+			}
+
+			if (command == "pick")
+			{
+				float values[2] = {};
+				std::string error;
+				if (!ParseFloats(tokens, 1, 2, values, error))
+					return Failed(std::move(error));
+				if (!session.PickAt(values[0], values[1]))
+					return Done("ok none");
+				return Done("ok " + session.GetScene().GetTag(session.GetSelection()));
+			}
+
+			if (command == "viewport-size")
+			{
+				float values[2] = {};
+				std::string error;
+				if (!ParseFloats(tokens, 1, 2, values, error))
+					return Failed(std::move(error));
+				if (values[0] < 1.0f || values[1] < 1.0f)
+					return Failed("viewport-size must be at least 1 x 1");
+				session.SetViewportSize(static_cast<std::uint32_t>(values[0]), static_cast<std::uint32_t>(values[1]));
+				return Done();
+			}
+
+			if (command == "look-from")
+			{
+				float values[6] = {};
+				std::string error;
+				if (!ParseFloats(tokens, 1, 6, values, error))
+					return Failed(std::move(error));
+				session.GetViewport().LookFrom(Vector3(values[0], values[1], values[2]),
+											   Vector3(values[3], values[4], values[5]));
+				return Done();
+			}
+
+			if (command == "frame")
+				return tokens.size() == 1 ? Require(session.FrameSelection(), session)
+										  : Failed("frame takes no arguments");
+
+			if (command == "pause" || command == "resume")
+			{
+				if (!session.IsPlaying())
+					return Failed("The editor is not in play");
+				session.SetPaused(command == "pause");
+				return Done();
+			}
+
+			if (command == "reload-scripts")
+				return Done(std::format("ok {}", session.ReloadScriptFiles()));
+
+			if (command == "list")
+			{
+				std::string output = "ok";
+				for (const Entity entity : session.GetScene().GetEntities())
+				{
+					output += session.GetScene().IsPrefab(entity) ? " [prefab]" : " ";
+					output += Quote(session.GetScene().IsPrefab(entity) ? session.GetScene().GetPrefabName(entity)
+																		: session.GetScene().GetTag(entity));
+				}
+				return Done(std::move(output));
+			}
+
+			if (command == "dump")
+			{
+				std::string text;
+				const SceneDocumentResult written = SceneDocument::Write(session.GetScene(), text);
+				if (!written.Ok)
+					return Failed(written.Error);
+				return Done("ok\n" + text);
+			}
+
+			if (command == "screenshot")
+			{
+				if (tokens.size() != 2 && tokens.size() != 4)
+					return Failed("screenshot expects a path and an optional width and height");
+				if (host == nullptr || !host->Screenshot)
+					return Failed(
+						"screenshot needs a GPU. Run without --headless, or check the log for the Vulkan error");
+				std::uint32_t width = 1280;
+				std::uint32_t height = 720;
+				if (tokens.size() == 4)
+				{
+					float size[2] = {};
+					std::string error;
+					const std::vector<std::string> numbers{tokens[0], tokens[2], tokens[3]};
+					if (!ParseFloats(numbers, 1, 2, size, error) || size[0] < 1.0f || size[1] < 1.0f)
+						return Failed("screenshot width and height must be positive numbers");
+					width = static_cast<std::uint32_t>(size[0]);
+					height = static_cast<std::uint32_t>(size[1]);
+				}
+				const std::filesystem::path path = ResolvePath(session, baseDirectory, tokens[1], false);
+				std::string error;
+				if (!host->Screenshot(path, width, height, error))
+					return Failed(error.empty() ? "Screenshot failed" : error);
+				return Done("ok " + path.generic_string());
+			}
 			if (command == "create-shape")
 			{
 				if (tokens.size() != 2)
@@ -169,6 +366,29 @@ namespace Tension::Editor
 				if (!entity)
 					return Failed(session.GetLastError());
 				return Done("ok " + Quote(session.GetScene().GetTag(entity)));
+			}
+
+			if (command == "set-shape")
+			{
+				if (tokens.size() != 2 && tokens.size() != 5)
+					return Failed("set-shape expects cube, sphere, or plane and an optional size x y z");
+				PrimitiveComponent primitive;
+				if (tokens[1] == "sphere")
+					primitive.Shape = PrimitiveShape::Sphere;
+				else if (tokens[1] == "plane")
+					primitive.Shape = PrimitiveShape::Plane;
+				else if (tokens[1] != "cube")
+					return Failed("set-shape expects cube, sphere, or plane");
+				if (tokens.size() == 5)
+				{
+					float size[3] = {};
+					std::string error;
+					const std::vector<std::string> numbers{tokens[0], tokens[2], tokens[3], tokens[4]};
+					if (!ParseFloats(numbers, 1, 3, size, error))
+						return Failed(std::move(error));
+					primitive.Size = Vector3(size[0], size[1], size[2]);
+				}
+				return Require(session.SetPrimitive(primitive), session);
 			}
 
 			if (command == "create-camera" || command == "create-light")
@@ -544,43 +764,18 @@ namespace Tension::Editor
 				return Require(session.StepPlay(seconds), session);
 			}
 
-			if (command == "pick-gizmo")
-			{
-				float values[6] = {};
-				std::string error;
-				if (!ParseFloats(tokens, 1, 6, values, error))
-					return Failed(std::move(error));
-				const GizmoRay ray{Vector3(values[0], values[1], values[2]), Vector3(values[3], values[4], values[5])};
-				const std::optional<GizmoHit> hit = session.PickTranslate(ray);
-				if (!hit.has_value())
-					return Done("ok miss");
-				return Done(std::format("ok {} {:.9g}", AxisName(hit->Axis), hit->Distance));
-			}
-
-			if (command == "translate")
-			{
-				float values[12] = {};
-				std::string error;
-				if (!ParseFloats(tokens, 1, 12, values, error))
-					return Failed(std::move(error));
-				const GizmoRay start{Vector3(values[0], values[1], values[2]),
-									 Vector3(values[3], values[4], values[5])};
-				const GizmoRay current{Vector3(values[6], values[7], values[8]),
-									   Vector3(values[9], values[10], values[11])};
-				if (!session.TranslateSelection(start, current))
-					return Failed(session.GetLastError());
-				return Done("ok " + FormatVector(session.GetScene().GetTranslation(session.GetSelection())));
-			}
-
 			if (command == "export")
 			{
-				if (tokens.size() != 3)
-					return Failed("export expects an output directory and a runtime executable");
+				if (tokens.size() != 3 && tokens.size() != 4)
+					return Failed("export expects an output directory, a runtime executable, and an optional title");
 				const std::filesystem::path directory = ResolvePath(session, baseDirectory, tokens[1], false);
 				const std::filesystem::path runtime = ResolvePath(session, baseDirectory, tokens[2], true);
 				if (runtime.empty())
 					return Failed("Runtime executable is missing");
-				return Require(session.ExportRuntime(directory, runtime), session);
+				GameConfig config;
+				if (tokens.size() == 4)
+					config.Title = tokens[3];
+				return Require(session.ExportRuntime(directory, runtime, config), session);
 			}
 
 			if (command == "get-position" || command == "get-rotation" || command == "get-scale")
@@ -645,7 +840,7 @@ namespace Tension::Editor
 	} // namespace
 
 	CommandResult ExecuteCommands(EditorSession& session, std::string_view text,
-								  const std::filesystem::path& baseDirectory)
+								  const std::filesystem::path& baseDirectory, const CommandHost* host)
 	{
 		CommandResult result;
 		std::size_t index = 0;
@@ -672,7 +867,7 @@ namespace Tension::Editor
 			if (tokens.empty())
 				continue;
 
-			const Step step = Dispatch(session, tokens, baseDirectory);
+			const Step step = Dispatch(session, tokens, baseDirectory, host);
 			if (!step.Ok)
 			{
 				result.Error = step.Error;
@@ -685,7 +880,7 @@ namespace Tension::Editor
 		return result;
 	}
 
-	CommandResult ExecuteCommandFile(EditorSession& session, const std::filesystem::path& path)
+	CommandResult ExecuteCommandFile(EditorSession& session, const std::filesystem::path& path, const CommandHost* host)
 	{
 		std::ifstream file(path, std::ios::binary);
 		if (!file)
@@ -697,7 +892,7 @@ namespace Tension::Editor
 
 		std::ostringstream buffer;
 		buffer << file.rdbuf();
-		return ExecuteCommands(session, buffer.str(), path.parent_path());
+		return ExecuteCommands(session, buffer.str(), path.parent_path(), host);
 	}
 
 } // namespace Tension::Editor

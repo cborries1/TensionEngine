@@ -2,6 +2,7 @@
 
 #include "GameExport.h"
 
+#include "Tension/Core/Log.h"
 #include "Tension/Renderer/PbrMaterial.h"
 #include "Tension/Scene/SceneDocument.h"
 #include "Tension/Scene/SceneView.h"
@@ -205,8 +206,6 @@ namespace Tension::Editor
 
 	void EditorSession::PushUndo(EditorSnapshot snapshot)
 	{
-		m_PointerBefore.reset();
-		m_PointerChanged = false;
 		m_Undo.push_back(std::move(snapshot));
 		if (m_Undo.size() > 64)
 			m_Undo.erase(m_Undo.begin());
@@ -270,8 +269,6 @@ namespace Tension::Editor
 			else if (before.has_value() && !DocumentMatches(*before))
 			{
 				PushUndo(std::move(*before));
-				m_PointerBefore.reset();
-				m_PointerChanged = false;
 			}
 		}
 
@@ -658,6 +655,47 @@ namespace Tension::Editor
 
 		m_Scene.SetRotationEuler(entity, glm::eulerAngles(LookRotation(Vector3(-0.3f, -1.0f, -0.2f))));
 		m_Scene.AddComponent(entity, DirectionalLightComponent{});
+		m_Viewport.Select(entity);
+		CommitEdit(before);
+		return entity;
+	}
+
+	Entity EditorSession::CreatePointLight()
+	{
+		if (!RequireEdit())
+			return {};
+
+		const std::optional<EditorSnapshot> before = TakeUndoSnapshot();
+		const Entity entity = m_Scene.CreateEntity(AvailableTag("Point Light"));
+		if (!entity)
+		{
+			Fail("Light was not created");
+			return {};
+		}
+
+		m_Scene.SetTranslation(entity, m_Viewport.GetPivot() + Vector3(0.0f, 2.0f, 0.0f));
+		m_Scene.AddComponent(entity, PointLightComponent{});
+		m_Viewport.Select(entity);
+		CommitEdit(before);
+		return entity;
+	}
+
+	Entity EditorSession::CreateSpotLight()
+	{
+		if (!RequireEdit())
+			return {};
+
+		const std::optional<EditorSnapshot> before = TakeUndoSnapshot();
+		const Entity entity = m_Scene.CreateEntity(AvailableTag("Spot Light"));
+		if (!entity)
+		{
+			Fail("Light was not created");
+			return {};
+		}
+
+		m_Scene.SetTranslation(entity, m_Viewport.GetPivot() + Vector3(0.0f, 4.0f, 0.0f));
+		m_Scene.SetRotationEuler(entity, Vector3(-Pi * 0.5f, 0.0f, 0.0f));
+		m_Scene.AddComponent(entity, SpotLightComponent{});
 		m_Viewport.Select(entity);
 		CommitEdit(before);
 		return entity;
@@ -1086,7 +1124,7 @@ namespace Tension::Editor
 		const std::optional<EditorSnapshot> before = TakeUndoSnapshot();
 		m_Scene.SetScript(entity, std::move(source));
 		if (ScriptComponent* script = m_Scene.TryGetComponent<ScriptComponent>(entity))
-			script->Name = resolved.stem().string();
+			script->Name = AssetReference(resolved);
 		return CommitEdit(before);
 	}
 
@@ -1410,7 +1448,7 @@ namespace Tension::Editor
 		m_Scene.SetTranslation(entity, m_Viewport.GetPivot());
 		m_Scene.SetScript(entity, std::move(source));
 		if (ScriptComponent* script = m_Scene.TryGetComponent<ScriptComponent>(entity))
-			script->Name = resolved.stem().string();
+			script->Name = AssetReference(resolved);
 		m_Viewport.Select(entity);
 		return CommitEdit(before) ? entity : Entity{};
 	}
@@ -1603,6 +1641,146 @@ namespace Tension::Editor
 		return CommitEdit(before);
 	}
 
+	bool EditorSession::SetPointLight(PointLightComponent light)
+	{
+		if (!RequireEdit() || !RequireSelection())
+			return false;
+		if (!Finite(light.Color) || !Finite(light.Intensity) || !Finite(light.Range) || light.Intensity < 0.0f ||
+			light.Range <= 0.0f)
+			return Fail("Point light needs a finite color, a non-negative intensity, and a positive range");
+
+		const std::optional<EditorSnapshot> before = TakeUndoSnapshot();
+		m_Scene.AddComponent(m_Viewport.GetSelection(), std::move(light));
+		return CommitEdit(before);
+	}
+
+	bool EditorSession::SetSpotLight(SpotLightComponent light)
+	{
+		if (!RequireEdit() || !RequireSelection())
+			return false;
+		if (!Finite(light.Color) || !Finite(light.Intensity) || !Finite(light.Range) || !Finite(light.InnerAngle) ||
+			!Finite(light.OuterAngle) || light.Intensity < 0.0f || light.Range <= 0.0f || light.OuterAngle <= 0.0f)
+			return Fail("Spot light needs a finite color, a non-negative intensity, a positive range, and a cone");
+
+		light.OuterAngle = std::min(light.OuterAngle, Pi * 0.5f);
+		light.InnerAngle = std::clamp(light.InnerAngle, 0.0f, light.OuterAngle);
+		const std::optional<EditorSnapshot> before = TakeUndoSnapshot();
+		m_Scene.AddComponent(m_Viewport.GetSelection(), std::move(light));
+		return CommitEdit(before);
+	}
+
+	bool EditorSession::RemoveComponentByName(std::string_view typeName)
+	{
+		if (!RequireEdit() || !RequireSelection())
+			return false;
+
+		const Entity entity = m_Viewport.GetSelection();
+		const std::optional<EditorSnapshot> before = TakeUndoSnapshot();
+		const auto remove = [&]<typename T>(T*) -> bool
+		{
+			if (!m_Scene.HasComponent<T>(entity))
+				return false;
+			m_Scene.RemoveComponent<T>(entity);
+			return true;
+		};
+
+		bool removed = false;
+		if (typeName == RigidBodyComponent::TypeName)
+			removed = remove(static_cast<RigidBodyComponent*>(nullptr));
+		else if (typeName == "Collider")
+		{
+			removed = remove(static_cast<BoxColliderComponent*>(nullptr));
+			removed = remove(static_cast<SphereColliderComponent*>(nullptr)) || removed;
+			removed = remove(static_cast<CapsuleColliderComponent*>(nullptr)) || removed;
+		}
+		else if (typeName == BoxColliderComponent::TypeName)
+			removed = remove(static_cast<BoxColliderComponent*>(nullptr));
+		else if (typeName == SphereColliderComponent::TypeName)
+			removed = remove(static_cast<SphereColliderComponent*>(nullptr));
+		else if (typeName == CapsuleColliderComponent::TypeName)
+			removed = remove(static_cast<CapsuleColliderComponent*>(nullptr));
+		else if (typeName == ScriptComponent::TypeName)
+			removed = remove(static_cast<ScriptComponent*>(nullptr));
+		else if (typeName == PrimitiveComponent::TypeName)
+			removed = remove(static_cast<PrimitiveComponent*>(nullptr));
+		else if (typeName == MeshComponent::TypeName)
+			removed = remove(static_cast<MeshComponent*>(nullptr));
+		else if (typeName == SoundComponent::TypeName)
+			removed = remove(static_cast<SoundComponent*>(nullptr));
+		else if (typeName == CameraComponent::TypeName)
+			removed = remove(static_cast<CameraComponent*>(nullptr));
+		else if (typeName == DirectionalLightComponent::TypeName)
+			removed = remove(static_cast<DirectionalLightComponent*>(nullptr));
+		else if (typeName == PointLightComponent::TypeName)
+			removed = remove(static_cast<PointLightComponent*>(nullptr));
+		else if (typeName == SpotLightComponent::TypeName)
+			removed = remove(static_cast<SpotLightComponent*>(nullptr));
+		else if (typeName == MaterialComponent::TypeName)
+			removed = remove(static_cast<MaterialComponent*>(nullptr));
+		else
+			return Fail("Unknown component " + std::string(typeName));
+
+		if (!removed)
+			return Fail("The selection has no " + std::string(typeName) + " component");
+		return CommitEdit(before);
+	}
+
+	bool EditorSession::SetSettings(const SceneSettings& settings)
+	{
+		if (!RequireEdit())
+			return false;
+		if (!Finite(settings.Exposure) || settings.Exposure < 0.0f || !Finite(settings.EnvironmentIntensity) ||
+			settings.EnvironmentIntensity < 0.0f || !Finite(settings.EnvironmentRotation) ||
+			!Finite(settings.BackgroundColor) || !Finite(settings.ShadowDistance) || settings.ShadowDistance < 1.0f ||
+			!Finite(settings.ShadowSoftness) || settings.ShadowSoftness < 0.0f || !Finite(settings.BloomStrength) ||
+			settings.BloomStrength < 0.0f || !Finite(settings.AmbientOcclusionRadius) ||
+			settings.AmbientOcclusionRadius <= 0.0f || !Finite(settings.AmbientOcclusionIntensity) ||
+			settings.AmbientOcclusionIntensity < 0.0f || !Finite(settings.Vignette) || settings.Vignette < 0.0f)
+			return Fail("Scene settings are out of range");
+
+		if (settings.Environment != m_Scene.GetSettings().Environment && !settings.Environment.empty())
+		{
+			const std::filesystem::path resolved = ResolveAsset(settings.Environment);
+			if (resolved.empty())
+				return Fail("Environment file is missing");
+		}
+
+		const std::optional<EditorSnapshot> before = TakeUndoSnapshot();
+		m_Scene.SetSettings(settings);
+		return CommitEdit(before);
+	}
+
+	int EditorSession::ReloadScriptFiles()
+	{
+		int changed = 0;
+		for (const Entity entity : m_Scene.GetEntities())
+		{
+			ScriptComponent* script = m_Scene.TryGetComponent<ScriptComponent>(entity);
+			if (script == nullptr || script->Name.empty())
+				continue;
+			const std::filesystem::path name(script->Name);
+			if (name.extension() != ".lua")
+				continue;
+			const std::filesystem::path resolved = ResolveAsset(name);
+			if (resolved.empty())
+				continue;
+
+			std::string source;
+			std::string error;
+			if (!ReadText(resolved, source, error) || source.empty() || source == script->Source)
+				continue;
+
+			const std::string scriptName = script->Name;
+			m_Scene.SetScript(entity, std::move(source));
+			if (ScriptComponent* updated = m_Scene.TryGetComponent<ScriptComponent>(entity))
+				updated->Name = scriptName;
+			++changed;
+		}
+		if (changed > 0)
+			m_Dirty = true;
+		return changed;
+	}
+
 	bool EditorSession::SetMaterial(MaterialComponent material)
 	{
 		if (!RequireEdit() || !RequireSelection())
@@ -1614,6 +1792,18 @@ namespace Tension::Editor
 
 		material.MetallicFactor = SaturateFactor(material.MetallicFactor);
 		material.RoughnessFactor = SaturateFactor(material.RoughnessFactor);
+		if (!Finite(material.UvScale) || material.UvScale <= 0.0f)
+			return Fail("Material UV scale must be positive");
+		if (!material.BaseColorTexture.empty())
+		{
+			const std::filesystem::path resolved = ResolveAsset(material.BaseColorTexture);
+			if (resolved.empty())
+				return Fail("Texture file is missing");
+			std::string textureError;
+			if (m_Textures.Load(resolved, textureError) == nullptr)
+				return Fail(textureError);
+			material.BaseColorTexture = AssetReference(resolved);
+		}
 		const std::optional<EditorSnapshot> before = TakeUndoSnapshot();
 		m_Scene.AddComponent(m_Viewport.GetSelection(), std::move(material));
 		return CommitEdit(before);
@@ -1644,12 +1834,12 @@ namespace Tension::Editor
 		if (!RequireEdit())
 			return false;
 
-		SceneLighting lighting = m_Scene.GetLighting();
+		SceneSettings lighting = m_Scene.GetSettings();
 		if (path.empty())
 		{
 			const std::optional<EditorSnapshot> before = TakeUndoSnapshot();
 			lighting.Environment.clear();
-			m_Scene.SetLighting(lighting);
+			m_Scene.SetSettings(lighting);
 			return CommitEdit(before);
 		}
 
@@ -1657,13 +1847,13 @@ namespace Tension::Editor
 		if (resolved.empty())
 			return Fail("Environment file is missing");
 
-		std::string bakeError;
-		if (m_Environments.Load(resolved, bakeError) == nullptr)
-			return Fail(bakeError.empty() ? "Environment bake failed" : bakeError);
+		std::string loadError;
+		if (m_Environments.Load(resolved, loadError) == nullptr)
+			return Fail(loadError.empty() ? "Environment could not be decoded" : loadError);
 
 		const std::optional<EditorSnapshot> before = TakeUndoSnapshot();
 		lighting.Environment = AssetReference(resolved);
-		m_Scene.SetLighting(lighting);
+		m_Scene.SetSettings(lighting);
 		return CommitEdit(before);
 	}
 
@@ -1675,9 +1865,9 @@ namespace Tension::Editor
 			return Fail("Exposure must be zero or positive");
 
 		const std::optional<EditorSnapshot> before = TakeUndoSnapshot();
-		SceneLighting lighting = m_Scene.GetLighting();
+		SceneSettings lighting = m_Scene.GetSettings();
 		lighting.Exposure = exposure;
-		m_Scene.SetLighting(lighting);
+		m_Scene.SetSettings(lighting);
 		return CommitEdit(before);
 	}
 
@@ -1789,6 +1979,7 @@ namespace Tension::Editor
 		if (m_Playing)
 			return Fail("The editor is already in play");
 
+		ReloadScriptFiles();
 		std::string text;
 		const SceneDocumentResult written = SceneDocument::Write(m_Scene, text);
 		if (!written.Ok)
@@ -1797,6 +1988,7 @@ namespace Tension::Editor
 		RememberSelection();
 		m_PlaySnapshot = std::move(text);
 		m_Playing = true;
+		m_Paused = false;
 		return Succeed();
 	}
 
@@ -1810,15 +2002,66 @@ namespace Tension::Editor
 			return Fail(read.Error.empty() ? "Play snapshot could not be restored" : read.Error);
 
 		m_Playing = false;
+		m_Paused = false;
 		m_PlaySnapshot.clear();
+		m_Scene.SetInput(nullptr);
+		m_Viewport.ClearPlayCamera();
 		RestoreSelection();
 		return Succeed();
 	}
 
+	void EditorSession::SetPaused(bool paused)
+	{
+		m_Paused = m_Playing && paused;
+	}
+
+	void EditorSession::SetPlayInput(const InputState* input, Vector2 viewSize)
+	{
+		m_Scene.SetInput(input);
+		m_Scene.SetViewSize(viewSize);
+	}
+
+	std::vector<SoundRequest> EditorSession::TakePlaySounds()
+	{
+		return m_Scene.TakeSoundRequests();
+	}
+
+	bool EditorSession::HandleSceneRequest()
+	{
+		const std::optional<std::string> request = m_Scene.TakeSceneRequest();
+		if (!request.has_value())
+			return false;
+
+		// Loading another scene during play replaces the play state only. Stop still restores the
+		// scene that was open when play began.
+		const std::filesystem::path resolved = ResolveAsset(*request);
+		if (resolved.empty())
+		{
+			TN_ERROR("LoadScene: {} was not found", *request);
+			return false;
+		}
+		const SceneDocumentResult loaded = SceneDocument::Load(m_Scene, resolved);
+		if (!loaded.Ok)
+		{
+			TN_ERROR("LoadScene: {}", loaded.Error);
+			return false;
+		}
+		m_Viewport.ClearSelection();
+		return true;
+	}
+
 	void EditorSession::Tick(Timestep timestep)
 	{
-		if (m_Playing)
-			m_Scene.OnUpdate(timestep);
+		if (!m_Playing || m_Paused)
+			return;
+
+		m_Scene.OnUpdate(timestep);
+		HandleSceneRequest();
+		if (m_Scene.IsQuitRequested())
+		{
+			TN_INFO("A script called Quit. The editor stops play instead of closing.");
+			StopPlay();
+		}
 	}
 
 	bool EditorSession::StepPlay(float seconds)
@@ -1828,24 +2071,8 @@ namespace Tension::Editor
 		if (!Finite(seconds) || seconds < 0.0f)
 			return Fail("Tick seconds must be zero or positive");
 		m_Scene.OnUpdate(Timestep(seconds));
+		HandleSceneRequest();
 		return Succeed();
-	}
-
-	std::optional<GizmoHit> EditorSession::PickTranslate(const GizmoRay& ray) const
-	{
-		return m_Viewport.PickTranslate(m_Scene, ray);
-	}
-
-	bool EditorSession::TranslateSelection(const GizmoRay& start, const GizmoRay& current)
-	{
-		if (!RequireEdit())
-			return false;
-
-		const std::optional<EditorSnapshot> before = TakeUndoSnapshot();
-		std::string error;
-		if (!m_Viewport.Translate(m_Scene, start, current, error))
-			return Fail(error);
-		return CommitEdit(before);
 	}
 
 	void EditorSession::SyncPlayCamera()
@@ -1865,64 +2092,53 @@ namespace Tension::Editor
 			m_Viewport.ClearPlayCamera();
 	}
 
-	RenderWorld EditorSession::BuildRenderWorld(std::string& error)
+	bool EditorSession::PickAt(float x, float y)
 	{
 		SyncPlayCamera();
-		RenderWorld world = m_Viewport.BuildRenderWorld(m_Scene, m_Meshes, m_Environments, error);
-		world.Sun = SceneDirectionalLight(m_Scene);
-		world.SceneCamera = m_Viewport.GetViewCamera();
-		return world;
+		const std::optional<Entity> picked = m_Viewport.Pick(m_Scene, m_Meshes, m_Viewport.RayAt(x, y));
+		if (picked.has_value())
+			m_Viewport.Select(*picked);
+		else
+			m_Viewport.ClearSelection();
+		m_LastError.clear();
+		return picked.has_value();
+	}
+
+	RenderScene EditorSession::BuildRenderScene(std::string& error)
+	{
+		SyncPlayCamera();
+		SceneAssets assets;
+		assets.Meshes = &m_Meshes;
+		assets.Textures = &m_Textures;
+		assets.Environments = &m_Environments;
+		assets.AssetRoot = m_AssetRoot;
+		const Entity highlight = m_Playing ? Entity{} : m_Viewport.GetSelection();
+		RenderScene scene = ::Tension::BuildRenderScene(m_Scene, assets, m_Viewport.GetViewCamera(), highlight, error);
+		scene.ShowGrid = !m_Playing;
+		return scene;
 	}
 
 	bool EditorSession::ExportRuntime(const std::filesystem::path& directory,
-									  const std::filesystem::path& runtimeExecutable)
+									  const std::filesystem::path& runtimeExecutable, const GameConfig& config)
 	{
 		if (!RequireEdit())
 			return false;
+		if (m_ScenePath.empty())
+			return Fail("Save the scene before exporting");
+		if (m_Dirty && !Save(m_ScenePath))
+			return false;
 
 		GameExportRequest request;
-		request.Source = &m_Scene;
-		request.AssetRoot = m_AssetRoot;
+		request.ProjectDirectory = m_AssetRoot;
+		request.StartScene = m_ScenePath;
 		request.OutputDirectory = directory;
 		request.RuntimeExecutable = runtimeExecutable;
+		request.Config = config;
 		const GameExportResult exported = ExportGame(request);
 		if (!exported.Ok)
 			return Fail(exported.Error.empty() ? "Export failed" : exported.Error);
+		TN_INFO("Exported {} files to {}", exported.FilesCopied, exported.Executable.generic_string());
 		return Succeed();
-	}
-
-	ViewportAction EditorSession::ApplyViewportPointer(const ViewportPointer& pointer)
-	{
-		SyncPlayCamera();
-		if (pointer.LeftPressed && m_UndoBatch == 0 && !m_Playing)
-			m_PointerBefore = TakeUndoSnapshot();
-
-		const ViewportAction action = m_Viewport.ApplyPointer(m_Scene, m_Meshes, pointer, !m_Playing);
-		if (action.TransformChanged)
-		{
-			m_Dirty = true;
-			if (m_UndoBatch > 0)
-				m_BatchChanged = true;
-			else
-				m_PointerChanged = true;
-		}
-		if (!pointer.LeftDown && m_UndoBatch == 0 && m_PointerChanged && m_PointerBefore.has_value())
-		{
-			EditorSnapshot snapshot = std::move(*m_PointerBefore);
-			m_PointerBefore.reset();
-			m_PointerChanged = false;
-			PushUndo(std::move(snapshot));
-			m_Dirty = !MatchesSaved();
-		}
-		else if (!pointer.LeftDown)
-		{
-			m_PointerBefore.reset();
-			m_PointerChanged = false;
-		}
-
-		if (action.TransformChanged || action.SelectionChanged)
-			m_LastError.clear();
-		return action;
 	}
 
 } // namespace Tension::Editor

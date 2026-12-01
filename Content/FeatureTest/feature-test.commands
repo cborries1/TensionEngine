@@ -117,4 +117,26 @@ set-mesh assets/triangle.gltf
 set-material Crate 0.6 0.35 0.15 1 0 0.7
 set-script-file scripts/crate.lua
 
+# Lights, a textured material, an HDR environment, and scene settings.
+create-light
+set-rotation -0.9 0.5 0
+set-light 1 0.95 0.9 3 1
+create-point-light
+set-tag Lamp
+set-position 0 3 0
+set-point-light 1 0.5 0.2 20 8
+create-spot-light
+set-tag Spot
+set-position 4 5 0
+set-spot-light 0.3 0.6 1 40 12 20 30
+select Wall
+set-material-texture assets/checker.png 2
+set-environment assets/sky.hdr
+set-exposure 1.2
+setting tonemap agx
+setting bloom-strength 0.06
+setting ao-radius 0.6
+setting shadow-distance 60
+setting environment-rotation 0.5
+
 save feature-test.tscene

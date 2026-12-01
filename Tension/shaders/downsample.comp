@@ -1,0 +1,28 @@
+#version 450
+#extension GL_EXT_samplerless_texture_functions : require
+
+layout(local_size_x = 8, local_size_y = 8, local_size_z = 1) in;
+
+layout(set = 0, binding = 0) uniform texture2DArray uSource;
+layout(set = 0, binding = 384, rgba16f) uniform writeonly image2DArray uOutput;
+
+layout(push_constant) uniform DownsampleConstants
+{
+	vec4 Params; // x destination size
+} uDownsample;
+
+// Box-filters one cube mip into the next. The source view covers only the previous mip.
+void main()
+{
+	uint size = uint(uDownsample.Params.x);
+	if (gl_GlobalInvocationID.x >= size || gl_GlobalInvocationID.y >= size)
+		return;
+
+	ivec2 source = ivec2(gl_GlobalInvocationID.xy) * 2;
+	int face = int(gl_GlobalInvocationID.z);
+	vec4 sum = texelFetch(uSource, ivec3(source, face), 0);
+	sum += texelFetch(uSource, ivec3(source + ivec2(1, 0), face), 0);
+	sum += texelFetch(uSource, ivec3(source + ivec2(0, 1), face), 0);
+	sum += texelFetch(uSource, ivec3(source + ivec2(1, 1), face), 0);
+	imageStore(uOutput, ivec3(gl_GlobalInvocationID), sum * 0.25);
+}

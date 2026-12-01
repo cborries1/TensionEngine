@@ -1,9 +1,12 @@
 #include "Tension/Scene/Scene.h"
 
 #include "Tension/Core/Assert.h"
+#include "Tension/Core/Log.h"
 
-#include <array>
+#include <algorithm>
+#include <cmath>
 #include <optional>
+#include <vector>
 #include <string>
 
 namespace Tension
@@ -548,11 +551,301 @@ namespace Tension
 			call.PushBoolean(true);
 		}
 
+		// Reads a number argument, or fallback when the argument is missing.
+		float NumberOr(ScriptCall& call, int index, float fallback)
+		{
+			return call.IsNumber(index) ? static_cast<float>(call.GetNumber(index)) : fallback;
+		}
+
+		std::optional<Key> ReadKey(ScriptCall& call)
+		{
+			if (!call.IsString(0))
+				return std::nullopt;
+			return InputState::KeyFromName(call.GetString(0));
+		}
+
+		std::optional<MouseButton> ReadButton(ScriptCall& call)
+		{
+			if (call.IsString(0))
+				return InputState::MouseButtonFromName(call.GetString(0));
+			if (call.IsNumber(0))
+			{
+				const std::int64_t index = call.GetInteger(0);
+				if (index >= 0 && index < static_cast<std::int64_t>(MouseButton::Count))
+					return static_cast<MouseButton>(index);
+			}
+			return std::nullopt;
+		}
+
+		void IsKeyDown(ScriptCall& call, void* userData)
+		{
+			const std::optional<Key> key = ReadKey(call);
+			call.PushBoolean(key.has_value() && Owner(userData)->GetInput().IsKeyDown(*key));
+		}
+
+		void IsKeyPressed(ScriptCall& call, void* userData)
+		{
+			const std::optional<Key> key = ReadKey(call);
+			call.PushBoolean(key.has_value() && Owner(userData)->GetInput().WasKeyPressed(*key));
+		}
+
+		void IsKeyReleased(ScriptCall& call, void* userData)
+		{
+			const std::optional<Key> key = ReadKey(call);
+			call.PushBoolean(key.has_value() && Owner(userData)->GetInput().WasKeyReleased(*key));
+		}
+
+		void IsMouseDown(ScriptCall& call, void* userData)
+		{
+			const std::optional<MouseButton> button = ReadButton(call);
+			call.PushBoolean(button.has_value() && Owner(userData)->GetInput().IsMouseDown(*button));
+		}
+
+		void IsMousePressed(ScriptCall& call, void* userData)
+		{
+			const std::optional<MouseButton> button = ReadButton(call);
+			call.PushBoolean(button.has_value() && Owner(userData)->GetInput().WasMousePressed(*button));
+		}
+
+		void IsMouseReleased(ScriptCall& call, void* userData)
+		{
+			const std::optional<MouseButton> button = ReadButton(call);
+			call.PushBoolean(button.has_value() && Owner(userData)->GetInput().WasMouseReleased(*button));
+		}
+
+		void GetMousePosition(ScriptCall& call, void* userData)
+		{
+			const Vector2 position = Owner(userData)->GetInput().GetMousePosition();
+			call.PushNumber(position.x);
+			call.PushNumber(position.y);
+		}
+
+		void GetMouseDelta(ScriptCall& call, void* userData)
+		{
+			const Vector2 delta = Owner(userData)->GetInput().GetMouseDelta();
+			call.PushNumber(delta.x);
+			call.PushNumber(delta.y);
+		}
+
+		void GetScroll(ScriptCall& call, void* userData)
+		{
+			call.PushNumber(Owner(userData)->GetInput().GetScroll());
+		}
+
+		void GetTime(ScriptCall& call, void* userData)
+		{
+			call.PushNumber(Owner(userData)->GetTime());
+		}
+
+		void GetScreenSize(ScriptCall& call, void* userData)
+		{
+			const Vector2 size = Owner(userData)->GetViewSize();
+			call.PushNumber(size.x);
+			call.PushNumber(size.y);
+		}
+
+		void WriteLog(ScriptCall& call, void* userData)
+		{
+			(void)userData;
+			std::string line;
+			for (int index = 0; index < call.GetArgumentCount(); ++index)
+			{
+				if (index > 0)
+					line += " ";
+				line += call.ToText(index);
+			}
+			TN_INFO("{}", line);
+		}
+
+		Vector4 ReadColor(ScriptCall& call, int first, Vector4 fallback)
+		{
+			return Vector4(NumberOr(call, first, fallback.r), NumberOr(call, first + 1, fallback.g),
+						   NumberOr(call, first + 2, fallback.b), NumberOr(call, first + 3, fallback.a));
+		}
+
+		void DrawText(ScriptCall& call, void* userData)
+		{
+			if (call.GetArgumentCount() < 3 || !call.IsNumber(1) || !call.IsNumber(2))
+				return;
+			UiCommand command;
+			command.Type = UiCommand::Kind::Text;
+			command.Text = call.ToText(0);
+			command.Position = Vector2(NumberOr(call, 1, 0.0f), NumberOr(call, 2, 0.0f));
+			command.FontSize = std::max(NumberOr(call, 3, 24.0f), 1.0f);
+			command.Color = ReadColor(call, 4, Vector4(1.0f));
+			command.Align = std::clamp(NumberOr(call, 8, 0.0f), 0.0f, 1.0f);
+			Owner(userData)->DrawUi(std::move(command));
+		}
+
+		void DrawRect(ScriptCall& call, void* userData)
+		{
+			if (!call.IsNumber(0) || !call.IsNumber(1) || !call.IsNumber(2) || !call.IsNumber(3))
+				return;
+			UiCommand command;
+			command.Type = UiCommand::Kind::Rect;
+			command.Position = Vector2(NumberOr(call, 0, 0.0f), NumberOr(call, 1, 0.0f));
+			command.Size = Vector2(NumberOr(call, 2, 0.0f), NumberOr(call, 3, 0.0f));
+			command.Color = ReadColor(call, 4, Vector4(1.0f));
+			Owner(userData)->DrawUi(std::move(command));
+		}
+
+		void PlaySound(ScriptCall& call, void* userData)
+		{
+			if (!call.IsString(0))
+				return;
+			SoundRequest request;
+			request.Path = call.GetString(0);
+			request.Volume = std::clamp(NumberOr(call, 1, 1.0f), 0.0f, 1.0f);
+			request.Loop = call.IsBoolean(2) && call.GetBoolean(2);
+			Owner(userData)->RequestSound(std::move(request));
+		}
+
+		void Quit(ScriptCall& call, void* userData)
+		{
+			(void)call;
+			Owner(userData)->RequestQuit();
+		}
+
+		void LoadScene(ScriptCall& call, void* userData)
+		{
+			if (call.IsString(0))
+				Owner(userData)->RequestScene(call.GetString(0));
+		}
+
+		void PushAxis(ScriptCall& call, void* userData, Vector3 localAxis)
+		{
+			Entity entity;
+			Scene* scene = Owner(userData);
+			if (!ReadLive(call, *scene, entity))
+			{
+				call.PushNil();
+				return;
+			}
+			const TransformComponent* transform = scene->TryGetComponent<TransformComponent>(entity);
+			PushVector(call, glm::normalize(transform->Rotation * localAxis));
+		}
+
+		void GetForward(ScriptCall& call, void* userData)
+		{
+			PushAxis(call, userData, Vector3(0.0f, 0.0f, -1.0f));
+		}
+
+		void GetRight(ScriptCall& call, void* userData)
+		{
+			PushAxis(call, userData, Vector3(1.0f, 0.0f, 0.0f));
+		}
+
+		void GetUp(ScriptCall& call, void* userData)
+		{
+			PushAxis(call, userData, Vector3(0.0f, 1.0f, 0.0f));
+		}
+
+		void LookAt(ScriptCall& call, void* userData)
+		{
+			Entity entity;
+			Scene* scene = Owner(userData);
+			const std::optional<Vector3> target = ReadVector(call, 1);
+			if (!ReadLive(call, *scene, entity) || !target.has_value())
+				return;
+			const TransformComponent* transform = scene->TryGetComponent<TransformComponent>(entity);
+			const Vector3 direction = *target - transform->Translation;
+			if (glm::length(direction) < 1.0e-6f)
+				return;
+			const Vector3 forward = glm::normalize(direction);
+			const Vector3 up = std::abs(forward.y) > 0.999f ? Vector3(0.0f, 0.0f, 1.0f) : Vector3(0.0f, 1.0f, 0.0f);
+			scene->SetRotationEuler(entity, glm::eulerAngles(glm::quatLookAtRH(forward, up)));
+		}
+
+		MaterialComponent* EnsureMaterial(Scene& scene, Entity entity)
+		{
+			if (MaterialComponent* material = scene.TryGetComponent<MaterialComponent>(entity))
+				return material;
+			return &scene.AddComponent(entity, MaterialComponent{});
+		}
+
+		void SetColor(ScriptCall& call, void* userData)
+		{
+			Entity entity;
+			Scene* scene = Owner(userData);
+			if (!ReadLive(call, *scene, entity) || !call.IsNumber(1) || !call.IsNumber(2) || !call.IsNumber(3))
+				return;
+			MaterialComponent* material = EnsureMaterial(*scene, entity);
+			material->BaseColorFactor = ReadColor(call, 1, Vector4(1.0f));
+		}
+
+		void GetColor(ScriptCall& call, void* userData)
+		{
+			Entity entity;
+			Scene* scene = Owner(userData);
+			if (!ReadLive(call, *scene, entity))
+			{
+				call.PushNil();
+				return;
+			}
+			const MaterialComponent* material = scene->TryGetComponent<MaterialComponent>(entity);
+			const Vector4 color = material != nullptr ? material->BaseColorFactor : Vector4(1.0f);
+			call.PushNumber(color.r);
+			call.PushNumber(color.g);
+			call.PushNumber(color.b);
+			call.PushNumber(color.a);
+		}
+
+		void SetEmissive(ScriptCall& call, void* userData)
+		{
+			Entity entity;
+			Scene* scene = Owner(userData);
+			const std::optional<Vector3> emissive = ReadVector(call, 1);
+			if (!ReadLive(call, *scene, entity) || !emissive.has_value())
+				return;
+			EnsureMaterial(*scene, entity)->EmissiveFactor = glm::max(*emissive, Vector3(0.0f));
+		}
+
+		void SetMaterial(ScriptCall& call, void* userData)
+		{
+			Entity entity;
+			Scene* scene = Owner(userData);
+			if (!ReadLive(call, *scene, entity) || !call.IsNumber(1) || !call.IsNumber(2))
+				return;
+			MaterialComponent* material = EnsureMaterial(*scene, entity);
+			material->MetallicFactor = std::clamp(NumberOr(call, 1, 0.0f), 0.0f, 1.0f);
+			material->RoughnessFactor = std::clamp(NumberOr(call, 2, 0.5f), 0.0f, 1.0f);
+		}
+
+		void SetLightColor(ScriptCall& call, void* userData)
+		{
+			Entity entity;
+			Scene* scene = Owner(userData);
+			const std::optional<Vector3> color = ReadVector(call, 1);
+			if (!ReadLive(call, *scene, entity) || !color.has_value())
+				return;
+			if (auto* light = scene->TryGetComponent<DirectionalLightComponent>(entity))
+				light->Color = *color;
+			if (auto* light = scene->TryGetComponent<PointLightComponent>(entity))
+				light->Color = *color;
+			if (auto* light = scene->TryGetComponent<SpotLightComponent>(entity))
+				light->Color = *color;
+		}
+
+		void SetLightIntensity(ScriptCall& call, void* userData)
+		{
+			Entity entity;
+			Scene* scene = Owner(userData);
+			if (!ReadLive(call, *scene, entity) || !call.IsNumber(1))
+				return;
+			const float intensity = std::max(NumberOr(call, 1, 0.0f), 0.0f);
+			if (auto* light = scene->TryGetComponent<DirectionalLightComponent>(entity))
+				light->Intensity = intensity;
+			if (auto* light = scene->TryGetComponent<PointLightComponent>(entity))
+				light->Intensity = intensity;
+			if (auto* light = scene->TryGetComponent<SpotLightComponent>(entity))
+				light->Intensity = intensity;
+		}
+
 	} // namespace
 
 	void BindSceneScript(Scene& scene, ScriptHost& host)
 	{
-		const std::array<ScriptBinding, 42> bindings = {{
+		const std::vector<ScriptBinding> bindings = {
 			{"CreateEntity", &CreateEntity, &scene},
 			{"DestroyEntity", &DestroyEntity, &scene},
 			{"SpawnEntity", &SpawnEntity, &scene},
@@ -595,7 +888,34 @@ namespace Tension
 			{"SetGravity", &SetGravity, &scene},
 			{"GetGravity", &GetGravity, &scene},
 			{"SetScript", &SetScript, &scene},
-		}};
+			{"IsKeyDown", &IsKeyDown, &scene},
+			{"IsKeyPressed", &IsKeyPressed, &scene},
+			{"IsKeyReleased", &IsKeyReleased, &scene},
+			{"IsMouseDown", &IsMouseDown, &scene},
+			{"IsMousePressed", &IsMousePressed, &scene},
+			{"IsMouseReleased", &IsMouseReleased, &scene},
+			{"GetMousePosition", &GetMousePosition, &scene},
+			{"GetMouseDelta", &GetMouseDelta, &scene},
+			{"GetScroll", &GetScroll, &scene},
+			{"GetTime", &GetTime, &scene},
+			{"GetScreenSize", &GetScreenSize, &scene},
+			{"Log", &WriteLog, &scene},
+			{"DrawText", &DrawText, &scene},
+			{"DrawRect", &DrawRect, &scene},
+			{"PlaySound", &PlaySound, &scene},
+			{"Quit", &Quit, &scene},
+			{"LoadScene", &LoadScene, &scene},
+			{"GetForward", &GetForward, &scene},
+			{"GetRight", &GetRight, &scene},
+			{"GetUp", &GetUp, &scene},
+			{"LookAt", &LookAt, &scene},
+			{"SetColor", &SetColor, &scene},
+			{"GetColor", &GetColor, &scene},
+			{"SetEmissive", &SetEmissive, &scene},
+			{"SetMaterial", &SetMaterial, &scene},
+			{"SetLightColor", &SetLightColor, &scene},
+			{"SetLightIntensity", &SetLightIntensity, &scene},
+		};
 
 		if (!host.BindNatives(bindings))
 			Assert::Fail("Scene::BindScriptApi", __FILE__, __LINE__, host.GetLastError());

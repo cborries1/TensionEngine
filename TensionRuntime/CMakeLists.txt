@@ -8,6 +8,14 @@ add_executable(TensionRuntime
 target_link_libraries(TensionRuntime PRIVATE Tension)
 tension_configure_cpp_target(TensionRuntime)
 
+# A game opens its own window. On Windows it starts without a console.
+if(WIN32)
+	set_target_properties(TensionRuntime PROPERTIES WIN32_EXECUTABLE TRUE)
+	if(MSVC)
+		target_link_options(TensionRuntime PRIVATE "/ENTRY:mainCRTStartup")
+	endif()
+endif()
+
 if(TENSION_BUILD_TESTS)
 	add_test(NAME TensionRuntimeHeadless COMMAND TensionRuntime --headless --frames 1)
 	add_test(NAME TensionRuntimePlaysScene

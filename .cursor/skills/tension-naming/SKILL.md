@@ -41,7 +41,7 @@ namespace Tension
 
 ## Names that carry the domain
 
-- `GraphicsDevice`, `Window`, `ScriptHost`, `AudioDevice`, `LayerStack`, `ApplicationSpec`.
+- `GraphicsContext`, `Window`, `ScriptHost`, `AudioDevice`, `LayerStack`, `ApplicationSpec`.
 - Do not name a type after a mechanism (`Manager`, `Helper`, `Utils`) unless that word is the domain concept.
 - Namespace the editor host as `Tension::Editor`. The runtime host stays in `Tension` until it grows its own types.
 

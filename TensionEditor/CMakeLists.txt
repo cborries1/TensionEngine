@@ -5,16 +5,20 @@ add_executable(TensionEditor
 	src/EditorCommands.cpp
 	src/EditorViewport.cpp
 	src/EditorConsole.cpp
-	src/ViewportPicture.cpp
-	src/GuiDrawList.cpp
+	src/EditorTheme.cpp
 	src/EditorInterface.cpp
+	src/EditorPanels.cpp
+	src/EditorWidgets.cpp
 	src/GameExport.cpp
 	src/Entry.cpp
 	"${CMAKE_SOURCE_DIR}/Tension/src/Tension/Core/EntryPoint.cpp"
 )
 
-target_link_libraries(TensionEditor PRIVATE Tension Tension::ImGui)
+target_link_libraries(TensionEditor PRIVATE Tension Tension::ImGui Tension::FileDialogs)
 tension_configure_cpp_target(TensionEditor)
+
+# Development builds find the sample projects in the source tree. Packages ship them beside the editor.
+target_compile_definitions(TensionEditor PRIVATE TENSION_SOURCE_SAMPLES_DIRECTORY="${CMAKE_SOURCE_DIR}/Samples")
 
 # Double-click launch is a GUI process. The Windows subsystem still enters through main.
 if(WIN32)
@@ -22,13 +26,6 @@ if(WIN32)
 	if(MSVC)
 		target_link_options(TensionEditor PRIVATE "/ENTRY:mainCRTStartup")
 	endif()
-endif()
-
-# Pixel loops for the editor image. Optimized so the editor stays responsive when the
-# rest of a debug build is unoptimized.
-if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang|AppleClang")
-	set_source_files_properties(src/GuiDrawList.cpp src/ViewportPicture.cpp
-		PROPERTIES COMPILE_OPTIONS "-O2")
 endif()
 
 if(TENSION_BUILD_TESTS)
@@ -44,6 +41,8 @@ if(TENSION_BUILD_TESTS)
 		add_test(NAME TensionEditorPackage
 			COMMAND ${Python3_EXECUTABLE} "${CMAKE_SOURCE_DIR}/scripts/package_editor.py"
 				--executable $<TARGET_FILE:TensionEditor>
-				--destination "${CMAKE_BINARY_DIR}/editor-package")
+				--runtime $<TARGET_FILE:TensionRuntime>
+				--source-root "${CMAKE_SOURCE_DIR}"
+				--destination "${CMAKE_BINARY_DIR}/package")
 	endif()
 endif()

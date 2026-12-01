@@ -1,28 +1,118 @@
 #include "EditorLayer.h"
 
-#include "EditorCommands.h"
 #include "EditorInterface.h"
 
+#include "Tension/Audio/SoundLibrary.h"
 #include "Tension/Core/Application.h"
 #include "Tension/Core/CommandLine.h"
-#include "Tension/Core/FaultGuard.h"
-#include "Tension/Core/Log.h"
+#include "Tension/ImGui/ImGuiLayer.h"
 #include "Tension/Platform/Window.h"
+#include "Tension/Renderer/GraphicsContext.h"
+#include "Tension/Renderer/Readback.h"
+#include "Tension/Renderer/SceneRenderer.h"
 
-#include <filesystem>
+#include <cstdlib>
 #include <iostream>
 
 namespace Tension::Editor
 {
 
+	namespace
+	{
+
+		std::filesystem::path ExecutableDirectory()
+		{
+			const ApplicationSpec& spec = Application::Get().GetSpec();
+			if (spec.Argc <= 0 || spec.Argv == nullptr || spec.Argv[0] == nullptr)
+				return {};
+			std::error_code error;
+			const std::filesystem::path executable = std::filesystem::absolute(spec.Argv[0], error);
+			return error ? std::filesystem::path() : executable.parent_path();
+		}
+
+		// The value of an environment variable, or empty when it is not set.
+		std::string Environment(const char* name)
+		{
+#if defined(_MSC_VER)
+			char* value = nullptr;
+			std::size_t length = 0;
+			if (_dupenv_s(&value, &length, name) != 0 || value == nullptr)
+				return {};
+			std::string result(value);
+			std::free(value);
+			return result;
+#else
+			const char* value = std::getenv(name);
+			return value != nullptr ? std::string(value) : std::string();
+#endif
+		}
+
+	} // namespace
+
+	std::filesystem::path EditorSettingsDirectory()
+	{
+		std::filesystem::path base;
+#if defined(_WIN32)
+		if (const std::string appData = Environment("APPDATA"); !appData.empty())
+			base = std::filesystem::path(appData) / "Tension";
+#elif defined(__APPLE__)
+		if (const std::string home = Environment("HOME"); !home.empty())
+			base = std::filesystem::path(home) / "Library" / "Application Support" / "Tension";
+#else
+		if (const std::string config = Environment("XDG_CONFIG_HOME"); !config.empty())
+			base = std::filesystem::path(config) / "tension";
+		else if (const std::string home = Environment("HOME"); !home.empty())
+			base = std::filesystem::path(home) / ".config" / "tension";
+#endif
+		std::error_code error;
+		if (base.empty())
+			base = std::filesystem::current_path(error);
+		std::filesystem::create_directories(base, error);
+		return base;
+	}
+
+	namespace
+	{
+
+		std::filesystem::path SamplesDirectory()
+		{
+			std::error_code error;
+			const std::filesystem::path beside = ExecutableDirectory() / "Samples";
+			if (std::filesystem::is_directory(beside, error))
+				return beside;
+#ifdef TENSION_SOURCE_SAMPLES_DIRECTORY
+			const std::filesystem::path source(TENSION_SOURCE_SAMPLES_DIRECTORY);
+			if (std::filesystem::is_directory(source, error))
+				return source;
+#endif
+			return {};
+		}
+
+		std::filesystem::path RuntimeExecutable()
+		{
+#if defined(_WIN32)
+			return ExecutableDirectory() / "TensionRuntime.exe";
+#else
+			return ExecutableDirectory() / "TensionRuntime";
+#endif
+		}
+
+	} // namespace
+
 	EditorLayer::EditorLayer() : Layer("Editor")
 	{
 		Log::SetSink(&EditorLayer::ReceiveLog, this);
+		m_CommandHost.Screenshot = [this](const std::filesystem::path& path, std::uint32_t width, std::uint32_t height,
+										  std::string& error) { return Screenshot(path, width, height, error); };
 	}
 
 	EditorLayer::~EditorLayer()
 	{
 		Log::SetSink(nullptr, nullptr);
+		m_Audio.ClosePlayback();
+		m_Interface.reset();
+		m_Renderer.reset();
+		m_OffscreenGraphics.reset();
 	}
 
 	void EditorLayer::ReceiveLog(::Tension::LogLevel level, ::Tension::LogChannel channel, std::string_view message,
@@ -31,7 +121,6 @@ namespace Tension::Editor
 		(void)channel;
 		if (user == nullptr || message.empty())
 			return;
-
 		static_cast<EditorLayer*>(user)->m_Console.Push(level, message);
 	}
 
@@ -47,6 +136,7 @@ namespace Tension::Editor
 				TN_ERROR("{}", m_Session.GetLastError());
 				return false;
 			}
+			m_LoadedScene = true;
 		}
 
 		if (const std::optional<std::string> commands = commandLine.GetString("--commands"))
@@ -55,7 +145,7 @@ namespace Tension::Editor
 			if (!commandLine.HasFlag("--scene") && path.has_parent_path())
 				m_Session.SetAssetRoot(path.parent_path());
 
-			const CommandResult result = ExecuteCommandFile(m_Session, path);
+			const CommandResult result = ExecuteCommandFile(m_Session, path, &m_CommandHost);
 			for (const std::string& line : result.Output)
 				std::cout << "tension> " << line << std::endl;
 			if (!result.Ok)
@@ -65,6 +155,7 @@ namespace Tension::Editor
 				TN_ERROR("{}", message);
 				return false;
 			}
+			m_LoadedScene = m_LoadedScene || !m_Session.GetScenePath().empty();
 		}
 
 		if (commandLine.HasFlag("--play") && !m_Session.IsPlaying())
@@ -79,137 +170,121 @@ namespace Tension::Editor
 		return true;
 	}
 
-	void EditorLayer::AcquireJob(void* data)
+	bool EditorLayer::EnsureRenderer(std::string& error)
 	{
-		auto* layer = static_cast<EditorLayer*>(data);
-		layer->m_Device = GraphicsDevice::Create(GraphicsApi::Vulkan);
-		if (layer->m_Device == nullptr)
+		if (m_Renderer != nullptr)
+			return true;
+		if (m_RendererFailed)
 		{
-			layer->m_DeviceStatus = "Vulkan device was not created";
-			return;
-		}
-
-		layer->m_Renderer = std::make_unique<Renderer>(*layer->m_Device);
-		if (layer->m_Device->TryAcquire())
-			layer->m_DeviceStatus = "Vulkan device acquired";
-		else
-			layer->m_DeviceStatus = std::string(layer->m_Device->AcquireError());
-	}
-
-	void EditorLayer::EnsureDevice()
-	{
-		if (m_AcquireAttempted || m_DeviceAbandoned)
-			return;
-
-		m_AcquireAttempted = true;
-		std::string fault;
-		if (!FaultGuard::Run(&EditorLayer::AcquireJob, this, fault))
-		{
-			AbandonDevice();
-			m_DeviceStatus = fault.empty() ? "Vulkan device fault" : fault;
-			TN_ERROR("{}", m_DeviceStatus);
-			return;
-		}
-
-		if (m_Device != nullptr && m_Device->IsAcquired())
-			TN_INFO("{}", m_DeviceStatus);
-		else
-			TN_WARN("{}", m_DeviceStatus);
-	}
-
-	void EditorLayer::SubmitJob(void* data)
-	{
-		auto* layer = static_cast<EditorLayer*>(data);
-		layer->m_RenderOk = false;
-		layer->m_FrameError.clear();
-		if (layer->m_RenderTarget == nullptr || layer->m_Device == nullptr || layer->m_Renderer == nullptr ||
-			!layer->m_Device->IsAcquired())
-			return;
-
-		std::string worldError;
-		const RenderWorld world = layer->m_Session.BuildRenderWorld(worldError);
-		if (world.Width != layer->m_RenderWidth || world.Height != layer->m_RenderHeight || world.Width == 0 ||
-			world.Height == 0)
-		{
-			layer->m_FrameError = "Viewport size does not match the renderer frame";
-			return;
-		}
-		if (worldError != layer->m_LoggedWorldError)
-		{
-			layer->m_LoggedWorldError = worldError;
-			if (!worldError.empty())
-				TN_WARN("{}", worldError);
-		}
-
-		const RenderSubmission submission = layer->m_Renderer->Draw(world);
-		if (submission.Gpu != GpuSubmitStatus::Submitted)
-		{
-			if (submission.Gpu == GpuSubmitStatus::Failed)
-				layer->m_FrameError = submission.Error.empty() ? "Vulkan frame failed" : submission.Error;
-			return;
-		}
-
-		const std::size_t byteCount =
-			static_cast<std::size_t>(world.Width) * static_cast<std::size_t>(world.Height) * 4;
-		std::vector<std::uint8_t> pixels(byteCount);
-		std::string readError;
-		if (!layer->m_Device->ReadPresentedImage(pixels.data(), world.Width, world.Height, readError))
-		{
-			layer->m_FrameError = readError.empty() ? "Vulkan frame readback failed" : readError;
-			return;
-		}
-
-		*layer->m_RenderTarget = std::move(pixels);
-		layer->m_RenderOk = true;
-	}
-
-	bool EditorLayer::RenderViewport(void* user, std::uint32_t width, std::uint32_t height,
-									 std::vector<std::uint8_t>& rgba)
-	{
-		auto* layer = static_cast<EditorLayer*>(user);
-		if (layer == nullptr || width == 0 || height == 0 || layer->m_DeviceAbandoned || layer->m_Device == nullptr ||
-			layer->m_Renderer == nullptr || !layer->m_Device->IsAcquired())
-			return false;
-
-		layer->m_RenderWidth = width;
-		layer->m_RenderHeight = height;
-		layer->m_RenderTarget = &rgba;
-		layer->m_RenderOk = false;
-		std::string fault;
-		const bool ran = FaultGuard::Run(&EditorLayer::SubmitJob, layer, fault);
-		layer->m_RenderTarget = nullptr;
-		if (!ran)
-		{
-			layer->AbandonDevice();
-			layer->m_DeviceStatus = fault.empty() ? "Vulkan frame fault" : fault;
-			TN_ERROR("{}", layer->m_DeviceStatus);
+			error = m_GraphicsStatus;
 			return false;
 		}
 
-		if (!layer->m_RenderOk)
+		GraphicsContext* graphics = Application::Get().GetGraphics();
+		if (graphics == nullptr)
 		{
-			if (!layer->m_FrameError.empty() && layer->m_FrameError != layer->m_LoggedFrameError)
+			// Headless automation can still take screenshots with an offscreen device.
+			if (m_OffscreenGraphics == nullptr)
 			{
-				layer->m_LoggedFrameError = layer->m_FrameError;
-				layer->m_DeviceStatus = layer->m_FrameError;
-				TN_ERROR("{}", layer->m_FrameError);
+				GraphicsContextSpec spec;
+				spec.Validation = Application::Get().GetSpec().GraphicsValidation;
+				std::string createError;
+				m_OffscreenGraphics = GraphicsContext::Create(spec, createError);
+				if (m_OffscreenGraphics == nullptr)
+				{
+					const std::string& appError = Application::Get().GetGraphicsError();
+					m_GraphicsStatus = appError.empty() ? createError : appError;
+					m_RendererFailed = true;
+					error = m_GraphicsStatus;
+					return false;
+				}
 			}
-			return false;
+			graphics = m_OffscreenGraphics.get();
 		}
 
-		layer->m_FrameError.clear();
-		layer->m_LoggedFrameError.clear();
-		layer->m_DeviceStatus = "Vulkan device acquired";
+		auto renderer = std::make_unique<SceneRenderer>(graphics->GetDevice());
+		std::string initError;
+		if (!renderer->Initialize(initError))
+		{
+			m_GraphicsStatus = "Renderer failed: " + initError;
+			m_RendererFailed = true;
+			error = m_GraphicsStatus;
+			TN_ERROR("{}", m_GraphicsStatus);
+			return false;
+		}
+		m_Renderer = std::move(renderer);
+		m_GraphicsStatus = std::string(graphics->GetAdapterName());
 		return true;
 	}
 
-	void EditorLayer::AbandonDevice()
+	bool EditorLayer::Screenshot(const std::filesystem::path& path, std::uint32_t width, std::uint32_t height,
+								 std::string& error)
 	{
-		// A fault inside the driver leaves the device unsafe to destroy.
-		m_DeviceAbandoned = true;
-		m_RenderOk = false;
-		m_Renderer.release();
-		m_Device.release();
+		if (!EnsureRenderer(error))
+			return false;
+
+		m_Session.SetViewportSize(width, height);
+		std::string sceneError;
+		const RenderScene scene = m_Session.BuildRenderScene(sceneError);
+		if (!sceneError.empty())
+			TN_WARN("{}", sceneError);
+		m_Renderer->Render(scene, width, height);
+
+		Image image;
+		if (!m_Renderer->ReadOutput(image, error))
+			return false;
+		return WritePng(image, path, error);
+	}
+
+	void EditorLayer::UpdateAudio()
+	{
+		const bool playing = m_Session.IsPlaying();
+		if (!playing)
+		{
+			if (m_WasPlaying)
+				m_Audio.Stop();
+			m_WasPlaying = false;
+			return;
+		}
+
+		std::string error;
+		if (!m_Audio.IsPlaybackOpen() && !m_Audio.OpenPlayback(error))
+		{
+			static bool s_Warned = false;
+			if (!s_Warned)
+				TN_WARN("Audio playback is unavailable: {}", error);
+			s_Warned = true;
+		}
+
+		SoundLibrary& sounds = m_Session.GetSounds();
+		if (!m_WasPlaying)
+		{
+			const std::vector<PlaySound> starting =
+				CollectPlaySounds(m_Session.GetScene(), sounds, m_Session.GetAssetRoot(), error);
+			if (!error.empty())
+				TN_WARN("{}", error);
+			for (const PlaySound& sound : starting)
+			{
+				if (sound.Clip != nullptr)
+					m_Audio.Start(*sound.Clip, sound.Volume, sound.Loop);
+			}
+		}
+		m_WasPlaying = true;
+
+		for (const SoundRequest& request : m_Session.TakePlaySounds())
+		{
+			const std::filesystem::path path = m_Session.ResolveAsset(request.Path);
+			if (path.empty())
+			{
+				TN_WARN("PlaySound: {} was not found", request.Path);
+				continue;
+			}
+			std::string loadError;
+			if (const AudioClip* clip = sounds.Load(path, loadError))
+				m_Audio.Start(*clip, request.Volume, request.Loop);
+			else
+				TN_WARN("PlaySound: {}", loadError);
+		}
 	}
 
 	void EditorLayer::NoteScriptError()
@@ -217,78 +292,69 @@ namespace Tension::Editor
 		const std::string& scriptError = m_Session.GetScene().GetLastScriptError();
 		if (scriptError.empty() || scriptError == m_NotedScriptError)
 			return;
-
 		m_NotedScriptError = scriptError;
-		TN_ERROR("{}", scriptError);
-	}
-
-	void EditorLayer::UpdateSound()
-	{
-		if (!m_Session.IsPlaying())
-		{
-			if (m_SoundStarted)
-			{
-				m_Audio.ClosePlayback();
-				m_SoundStarted = false;
-			}
-			return;
-		}
-
-		if (m_SoundStarted)
-			return;
-
-		m_SoundStarted = true;
-		std::string error;
-		const std::vector<PlaySound> sounds = m_Session.CollectPlaySounds(error);
-		if (!error.empty())
-			TN_WARN("{}", error);
-		if (sounds.empty())
-			return;
-
-		if (!m_Audio.OpenPlayback(error))
-		{
-			TN_WARN("{}", error.empty() ? "Sound playback device did not open" : error);
-			return;
-		}
-
-		for (const PlaySound& sound : sounds)
-		{
-			if (sound.Clip != nullptr)
-				m_Audio.Start(*sound.Clip, sound.Volume, sound.Loop);
-		}
 	}
 
 	void EditorLayer::OnUpdate(Timestep timestep)
 	{
+		Application& application = Application::Get();
 		if (!m_StartupDone)
 		{
 			m_StartupDone = true;
-			if (!RunStartup())
+			if (!RunStartup() && application.GetSpec().Headless)
 			{
-				if (Application::Get().GetSpec().Headless)
-				{
-					Application::Get().SetExitCode(1);
-					Application::Get().Close();
-				}
+				application.SetExitCode(1);
+				application.Close();
 				return;
 			}
 		}
 
+		if (m_Interface != nullptr)
+			m_Session.SetPlayInput(&m_Interface->GetGameInput(), m_Interface->GetGameViewSize());
 		m_Session.Tick(timestep);
 		NoteScriptError();
-		if (Application::Get().GetSpec().Headless)
-			return;
+		if (!application.GetSpec().Headless)
+			UpdateAudio();
 
-		UpdateSound();
-		Window* window = Application::Get().GetWindow();
-		if (window == nullptr)
-			return;
+		if (m_Interface != nullptr && m_Interface->IsExitConfirmed())
+			application.Close();
+	}
 
-		EnsureDevice();
+	void EditorLayer::OnImGuiRender()
+	{
+		Application& application = Application::Get();
 		if (m_Interface == nullptr)
+		{
+			std::string error;
+			EnsureRenderer(error);
 			m_Interface = std::make_unique<EditorInterface>();
+			EditorServices services;
+			services.ImGui = application.GetImGui();
+			services.SettingsDirectory = EditorSettingsDirectory();
+			services.SamplesDirectory = SamplesDirectory();
+			services.RuntimeExecutable = RuntimeExecutable();
+			m_Interface->Initialize(services, !m_LoadedScene);
+		}
 
-		m_Interface->DrawFrame(m_Session, *window, m_DeviceStatus, &m_Console, &EditorLayer::RenderViewport, this);
+		EditorServices services;
+		services.Renderer = m_Renderer.get();
+		services.ImGui = application.GetImGui();
+		services.TargetWindow = application.GetWindow();
+		services.Console = &m_Console;
+		services.GraphicsStatus = m_GraphicsStatus;
+		if (GraphicsContext* graphics = application.GetGraphics())
+			services.AdapterName = std::string(graphics->GetAdapterName());
+		services.SettingsDirectory = EditorSettingsDirectory();
+		services.SamplesDirectory = SamplesDirectory();
+		services.RuntimeExecutable = RuntimeExecutable();
+		m_Interface->Draw(m_Session, services);
+	}
+
+	bool EditorLayer::OnCloseRequested()
+	{
+		if (m_Interface == nullptr)
+			return true;
+		return m_Interface->RequestClose(m_Session) || m_Interface->IsExitConfirmed();
 	}
 
 } // namespace Tension::Editor

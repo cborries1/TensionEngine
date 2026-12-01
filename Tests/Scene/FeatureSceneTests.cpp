@@ -4,8 +4,7 @@
 #include "RuntimeLayer.h"
 
 #include "Tension/Core/Application.h"
-#include "Tension/Platform/GraphicsDevice.h"
-#include "Tension/Renderer/Renderer.h"
+#include "Tension/Renderer/RenderScene.h"
 #include "Tension/Scene/SceneDocument.h"
 #include "TensionTestPaths.h"
 
@@ -112,12 +111,12 @@ namespace
 		return *component;
 	}
 
-	const Tension::RenderInstance* FindInstance(const Tension::RenderWorld& world, float x, float y)
+	const Tension::RenderItem* FindItem(const Tension::RenderScene& world, float x, float y)
 	{
-		for (const Tension::RenderInstance& instance : world.Instances)
+		for (const Tension::RenderItem& item : world.Items)
 		{
-			if (std::abs(instance.Transform[3].x - x) < 0.01f && std::abs(instance.Transform[3].y - y) < 0.01f)
-				return &instance;
+			if (std::abs(item.Transform[3].x - x) < 0.01f && std::abs(item.Transform[3].y - y) < 0.01f)
+				return &item;
 		}
 		return nullptr;
 	}
@@ -135,7 +134,7 @@ TEST_CASE("Editor commands author the feature scene")
 	Tension::Scene scene;
 	const Tension::SceneDocumentResult loaded = Tension::SceneDocument::Load(scene, run.Scene);
 	REQUIRE(loaded.Ok);
-	CHECK(scene.GetEntityCount() == 15);
+	CHECK(scene.GetEntityCount() == 18);
 	const std::optional<Tension::RaycastHit> authoredHit =
 		scene.Raycast(Tension::Vector3(0.0f, 2.0f, 0.0f), Tension::Vector3(0.0f, 0.0f, -1.0f), 10.0f);
 	REQUIRE(authoredHit.has_value());
@@ -320,33 +319,23 @@ TEST_CASE("Editor commands author the feature scene")
 	Tension::Editor::EditorSession session;
 	CHECK(session.Load(run.Scene));
 	std::string worldError;
-	const Tension::RenderWorld world = session.BuildRenderWorld(worldError);
+	const Tension::RenderScene world = session.BuildRenderScene(worldError);
 	CHECK(worldError.empty());
-	CHECK(world.Instances.size() == 6);
-	const Tension::RenderInstance* dropInstance = FindInstance(world, 2.0f, 4.0f);
-	REQUIRE(dropInstance != nullptr);
-	REQUIRE(dropInstance->Geometry != nullptr);
-	REQUIRE_FALSE(dropInstance->Geometry->Materials.empty());
-	CHECK(dropInstance->Geometry->Materials[0].Name == "Drop");
-	CHECK(dropInstance->Geometry->Materials[0].EmissiveFactor.x == doctest::Approx(0.05f));
-	CHECK(dropInstance->Geometry->Primitives.size() == 1);
-	const Tension::RenderInstance* floorInstance = FindInstance(world, 0.0f, -0.5f);
-	REQUIRE(floorInstance != nullptr);
-	REQUIRE(floorInstance->Geometry != nullptr);
-	REQUIRE_FALSE(floorInstance->Geometry->Materials.empty());
-	CHECK(floorInstance->Geometry->Materials[0].Name == "Floor");
-	CHECK(floorInstance->Geometry->Materials[0].RoughnessFactor == doctest::Approx(0.85f));
-
-	const std::unique_ptr<Tension::GraphicsDevice> device =
-		Tension::GraphicsDevice::Create(Tension::GraphicsApi::Vulkan);
-	REQUIRE(device != nullptr);
-	CHECK_FALSE(device->IsAcquired());
-	Tension::Renderer renderer(*device);
-	const Tension::RenderSubmission submission = renderer.Draw(world);
-	CHECK(submission.Gpu == Tension::GpuSubmitStatus::NotAcquired);
-	CHECK(submission.Error.empty());
-	REQUIRE(submission.Frame.has_value());
-	CHECK(submission.Frame->PrimitiveCount == 6);
+	CHECK(world.Items.size() == 6);
+	const Tension::RenderItem* dropItem = FindItem(world, 2.0f, 4.0f);
+	REQUIRE(dropItem != nullptr);
+	REQUIRE(dropItem->Geometry != nullptr);
+	CHECK(dropItem->HasOverride);
+	CHECK(dropItem->Override.Emissive.x == doctest::Approx(0.05f));
+	CHECK(dropItem->Override.Roughness == doctest::Approx(0.45f));
+	CHECK(dropItem->Geometry->Primitives.size() == 1);
+	const Tension::RenderItem* floorItem = FindItem(world, 0.0f, -0.5f);
+	REQUIRE(floorItem != nullptr);
+	CHECK(floorItem->Override.Roughness == doctest::Approx(0.85f));
+	CHECK(world.Lights.size() == 2);
+	CHECK(world.HasSun);
+	CHECK(world.Environment.Hdri != nullptr);
+	CHECK(world.Post.Tonemap == Tension::Tonemapper::AgX);
 }
 
 TEST_CASE("Feature scene runs every component and the scripting API")
@@ -380,6 +369,16 @@ TEST_CASE("Feature scene runs every component and the scripting API")
 	const Tension::Scene& scene = runtime->GetScene();
 	INFO(scene.GetLastScriptError());
 	CHECK(scene.GetLastScriptError().empty());
+
+	// The script drew its interface on the first update.
+	REQUIRE(scene.GetUiCommands().size() == 2);
+	CHECK(scene.GetUiCommands()[0].Type == Tension::UiCommand::Kind::Text);
+	CHECK(scene.GetUiCommands()[0].Text == "Score 10");
+	CHECK(scene.GetUiCommands()[0].FontSize == doctest::Approx(28.0f));
+	CHECK(scene.GetUiCommands()[0].Align == doctest::Approx(0.5f));
+	CHECK(scene.GetUiCommands()[1].Type == Tension::UiCommand::Kind::Rect);
+	CHECK(scene.GetUiCommands()[1].Size.x == doctest::Approx(100.0f));
+	CHECK(scene.GetUiCommands()[1].Color.a == doctest::Approx(0.5f));
 
 	const Tension::Entity renamed = scene.FindEntity("Renamed");
 	REQUIRE(renamed);
@@ -575,4 +574,49 @@ TEST_CASE("Feature scene runs every component and the scripting API")
 	CHECK(scene.GetGravity().y == doctest::Approx(-5.0f));
 	CHECK(scene.GetTranslation(probe).y == doctest::Approx(1.0f).epsilon(0.05f));
 	CHECK(application.GetWindow() == nullptr);
+
+	// Input, time, view size, direction helpers, materials, and lights from Lua.
+	CHECK(scene.FindEntity("SawInput"));
+	CHECK(scene.GetTranslation(scene.FindEntity("MouseRead")).x == doctest::Approx(0.0f));
+	const Tension::Vector3 screen = scene.GetTranslation(scene.FindEntity("ScreenRead"));
+	CHECK(screen.x == doctest::Approx(1280.0f));
+	CHECK(screen.y == doctest::Approx(720.0f));
+	CHECK(screen.z > 0.0f);
+	const Tension::Vector3 forward = scene.GetTranslation(scene.FindEntity("ForwardRead"));
+	CHECK(forward.x == doctest::Approx(-1.0f).epsilon(0.001));
+	CHECK(forward.z == doctest::Approx(0.0f).epsilon(0.001));
+	CHECK(scene.GetTranslation(scene.FindEntity("RightRead")).z == doctest::Approx(-1.0f).epsilon(0.001));
+	CHECK(scene.GetTranslation(scene.FindEntity("UpRead")).y == doctest::Approx(1.0f).epsilon(0.001));
+	CHECK(scene.GetTranslation(scene.FindEntity("LookRead")).z == doctest::Approx(-1.0f).epsilon(0.001));
+	const Tension::Vector3 color = scene.GetTranslation(scene.FindEntity("ColorRead"));
+	CHECK(color.x == doctest::Approx(0.2f));
+	CHECK(color.y == doctest::Approx(0.4f));
+	CHECK(color.z == doctest::Approx(1.4f));
+	const Tension::MaterialComponent& painted =
+		Component<Tension::MaterialComponent>(scene, scene.FindEntity("Painted"));
+	CHECK(painted.EmissiveFactor.z == doctest::Approx(3.0f));
+	CHECK(painted.MetallicFactor == doctest::Approx(0.7f));
+	CHECK(painted.RoughnessFactor == doctest::Approx(0.3f));
+
+	const Tension::PointLightComponent& lamp = Component<Tension::PointLightComponent>(scene, scene.FindEntity("Lamp"));
+	CHECK(lamp.Color.y == doctest::Approx(0.9f));
+	CHECK(lamp.Intensity == doctest::Approx(7.0f));
+	CHECK(lamp.Range == doctest::Approx(8.0f));
+	const Tension::SpotLightComponent& spot = Component<Tension::SpotLightComponent>(scene, scene.FindEntity("Spot"));
+	CHECK(spot.Intensity == doctest::Approx(40.0f));
+	CHECK(spot.OuterAngle == doctest::Approx(glm::radians(30.0f)));
+	CHECK(Component<Tension::DirectionalLightComponent>(scene, scene.FindEntity("Light")).CastShadows);
+
+	const Tension::MaterialComponent& wall = Component<Tension::MaterialComponent>(scene, scene.FindEntity("Wall"));
+	CHECK(wall.BaseColorTexture == "assets/checker.png");
+	CHECK(wall.UvScale == doctest::Approx(2.0f));
+
+	const Tension::SceneSettings& settings = scene.GetSettings();
+	CHECK(settings.Environment == "assets/sky.hdr");
+	CHECK(settings.EnvironmentRotation == doctest::Approx(0.5f));
+	CHECK(settings.Exposure == doctest::Approx(1.2f));
+	CHECK(settings.Tonemap == Tension::ToneMapping::AgX);
+	CHECK(settings.BloomStrength == doctest::Approx(0.06f));
+	CHECK(settings.AmbientOcclusionRadius == doctest::Approx(0.6f));
+	CHECK(settings.ShadowDistance == doctest::Approx(60.0f));
 }

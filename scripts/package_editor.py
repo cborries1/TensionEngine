@@ -1,5 +1,10 @@
 #!/usr/bin/env python3
-"""Stage a Tension Editor folder that opens from a double-click."""
+"""Stage a Tension folder that opens from a double-click.
+
+The folder holds TensionEditor, TensionRuntime (which Export copies for games), the sample
+projects, and the documentation. Vulkan is not bundled: the engine loads the loader that every
+GPU driver installs (vulkan-1.dll on Windows, libvulkan.so.1 on Linux).
+"""
 
 from __future__ import annotations
 
@@ -13,8 +18,7 @@ from pathlib import Path
 
 WINDOWS_GUI_SUBSYSTEM = 2
 
-# Libraries that belong to a Windows 10 or later install. vulkan-1.dll is absent
-# on purpose: the editor folder carries the loader next to the executable.
+# Libraries that belong to a Windows 10 or later install, plus the Vulkan loader that GPU drivers install.
 SYSTEM_DLLS = {
     "advapi32.dll",
     "avrt.dll",
@@ -52,13 +56,15 @@ SYSTEM_DLLS = {
     "uuid.dll",
     "uxtheme.dll",
     "version.dll",
+    "vulkan-1.dll",
     "winmm.dll",
     "ws2_32.dll",
     "wsock32.dll",
 }
 
-# The system C library stays on the host. Everything else the editor loads is copied.
+# The system C library and the Vulkan loader stay on the host. Everything else is copied.
 GLIBC_SONAMES = {
+    "libvulkan.so.1",
     "ld-linux-x86-64.so.2",
     "libc.so.6",
     "libdl.so.2",
@@ -159,39 +165,6 @@ def is_system_dll(name: str) -> bool:
     return lowered in SYSTEM_DLLS or lowered.startswith("api-ms-win-") or lowered.startswith("ext-ms-win-")
 
 
-def find_vulkan_loader(explicit: Path | None) -> Path:
-    if explicit is not None:
-        if not explicit.is_file():
-            raise SystemExit(f"Vulkan loader not found: {explicit}")
-        return explicit
-
-    candidates: list[Path] = []
-    sdk = os.environ.get("VULKAN_SDK")
-    if sdk:
-        root = Path(sdk)
-        candidates.extend(
-            [
-                root / "runtime" / "x64" / "vulkan-1.dll",
-                root / "Runtime" / "x64" / "vulkan-1.dll",
-                root / "Bin" / "vulkan-1.dll",
-                root / "bin" / "vulkan-1.dll",
-                root / "vulkan-1.dll",
-            ]
-        )
-    vulkan_root = Path(r"C:\VulkanSDK")
-    if vulkan_root.is_dir():
-        candidates.extend(sorted(vulkan_root.glob("*/runtime/x64/vulkan-1.dll")))
-        candidates.extend(sorted(vulkan_root.glob("*/Bin/vulkan-1.dll")))
-    located = shutil.which("vulkan-1.dll")
-    if located:
-        candidates.append(Path(located))
-
-    for candidate in candidates:
-        if candidate.is_file():
-            return candidate
-    raise SystemExit("vulkan-1.dll was not found. Set VULKAN_SDK to a Vulkan SDK that contains the x64 loader.")
-
-
 def require_local_dlls(directory: Path) -> None:
     for binary in sorted(directory.glob("*.exe")) + sorted(directory.glob("*.dll")):
         missing = [name for name in pe_imports(binary) if not is_system_dll(name) and not (directory / name).is_file()]
@@ -200,14 +173,14 @@ def require_local_dlls(directory: Path) -> None:
             raise SystemExit(f"{binary.name} needs these DLLs beside it: {joined}")
 
 
-def stage_windows(executable: Path, destination: Path, vulkan_loader: Path | None) -> None:
-    subsystem = pe_subsystem(executable)
-    if subsystem != WINDOWS_GUI_SUBSYSTEM:
-        raise SystemExit(
-            f"{executable} subsystem is {subsystem}, expected the Windows GUI subsystem ({WINDOWS_GUI_SUBSYSTEM})"
-        )
-    shutil.copy2(executable, destination / executable.name)
-    shutil.copy2(find_vulkan_loader(vulkan_loader), destination / "vulkan-1.dll")
+def stage_windows(executables: list[Path], destination: Path) -> None:
+    for executable in executables:
+        subsystem = pe_subsystem(executable)
+        if subsystem != WINDOWS_GUI_SUBSYSTEM:
+            raise SystemExit(
+                f"{executable} subsystem is {subsystem}, expected the Windows GUI subsystem ({WINDOWS_GUI_SUBSYSTEM})"
+            )
+        shutil.copy2(executable, destination / executable.name)
     require_local_dlls(destination)
 
 
@@ -233,13 +206,16 @@ def set_rpath(binary: Path, rpath: str) -> None:
     subprocess.run(["patchelf", "--set-rpath", rpath, str(binary)], check=True)
 
 
-def stage_linux(executable: Path, destination: Path) -> None:
-    staged = destination / executable.name
-    shutil.copy2(executable, staged)
+def stage_linux(executables: list[Path], destination: Path) -> None:
     lib_dir = destination / "lib"
     lib_dir.mkdir()
+    staged_executables = []
+    for executable in executables:
+        staged = destination / executable.name
+        shutil.copy2(executable, staged)
+        staged_executables.append(staged)
 
-    pending = [staged]
+    pending = list(staged_executables)
     seen: set[str] = set()
     while pending:
         current = pending.pop()
@@ -251,7 +227,9 @@ def stage_linux(executable: Path, destination: Path) -> None:
             shutil.copy2(source, copied)
             pending.append(copied)
 
-    set_rpath(staged, "$ORIGIN/lib")
+    for staged in staged_executables:
+        set_rpath(staged, "$ORIGIN/lib")
+        staged.chmod(staged.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
     for library in lib_dir.iterdir():
         if library.is_file():
             set_rpath(library, "$ORIGIN")
@@ -261,7 +239,6 @@ def stage_linux(executable: Path, destination: Path) -> None:
     if "Terminal=false" not in desktop.read_text(encoding="utf-8"):
         raise SystemExit("TensionEditor.desktop does not launch without a terminal")
     desktop.chmod(desktop.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
-    staged.chmod(staged.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
 
 
 def smoke_headless(executable: Path) -> None:
@@ -278,35 +255,47 @@ def smoke_headless(executable: Path) -> None:
     log_path.unlink(missing_ok=True)
 
 
-def stage(executable: Path, destination: Path, vulkan_loader: Path | None) -> None:
+def copy_tree(source: Path, destination: Path) -> None:
+    if not source.is_dir():
+        raise SystemExit(f"{source} is missing")
+    shutil.copytree(source, destination, ignore=shutil.ignore_patterns("*.log", "*.ini", "__pycache__"))
+
+
+def stage(executable: Path, runtime: Path, source_root: Path | None, destination: Path) -> None:
     executable = executable.resolve()
+    runtime = runtime.resolve()
     destination = destination.resolve()
     if destination.exists():
         shutil.rmtree(destination)
     destination.mkdir(parents=True)
 
     if sys.platform == "win32":
-        stage_windows(executable, destination, vulkan_loader)
-        smoke_headless(destination / executable.name)
-        return
+        stage_windows([executable, runtime], destination)
+    elif sys.platform.startswith("linux"):
+        stage_linux([executable, runtime], destination)
+    else:
+        raise SystemExit(f"No package is defined for {sys.platform}")
 
-    if sys.platform.startswith("linux"):
-        stage_linux(executable, destination)
-        smoke_headless(destination / executable.name)
-        return
+    if source_root is not None:
+        copy_tree(source_root / "Samples", destination / "Samples")
+        copy_tree(source_root / "docs", destination / "docs")
+        shutil.copy2(source_root / "README.md", destination / "README.md")
 
-    raise SystemExit(f"No editor package is defined for {sys.platform}")
+    smoke_headless(destination / executable.name)
+    smoke_headless(destination / runtime.name)
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Stage a double-click Tension Editor folder.")
-    parser.add_argument("--executable", required=True, type=Path)
+    parser = argparse.ArgumentParser(description="Stage a double-click Tension folder.")
+    parser.add_argument("--executable", required=True, type=Path, help="TensionEditor")
+    parser.add_argument("--runtime", required=True, type=Path, help="TensionRuntime")
+    parser.add_argument("--source-root", type=Path, help="Repository root, for Samples, docs, and README")
     parser.add_argument("--destination", required=True, type=Path)
-    parser.add_argument("--vulkan-loader", type=Path)
     args = parser.parse_args()
-    if not args.executable.is_file():
-        raise SystemExit(f"Editor executable not found: {args.executable}")
-    stage(args.executable, args.destination, args.vulkan_loader)
+    for required in (args.executable, args.runtime):
+        if not required.is_file():
+            raise SystemExit(f"Executable not found: {required}")
+    stage(args.executable, args.runtime, args.source_root, args.destination)
 
 
 if __name__ == "__main__":
