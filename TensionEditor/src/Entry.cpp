@@ -15,6 +15,9 @@ namespace Tension
 		{
 			spec.WindowWidth = 1600;
 			spec.WindowHeight = 900;
+			spec.WindowMaximized = true;
+			spec.Docking = true;
+			spec.ImGuiIniPath = (Editor::EditorSettingsDirectory() / "editor-layout.ini").string();
 		}
 		auto* application = new Editor::EditorApplication(spec);
 		application->PushLayer(std::make_unique<Editor::EditorLayer>());

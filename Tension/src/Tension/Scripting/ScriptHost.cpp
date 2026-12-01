@@ -1,6 +1,7 @@
 #include "Tension/Scripting/ScriptHost.h"
 
 #include "Tension/Core/Assert.h"
+#include "Tension/Core/Log.h"
 
 #include <limits>
 #include <string>
@@ -21,6 +22,34 @@ namespace Tension
 
 	namespace
 	{
+
+		// print writes to the engine log, which the editor console and log file show.
+		int LogPrint(lua_State* lua)
+		{
+			const int count = lua_gettop(lua);
+			std::string line;
+			for (int index = 1; index <= count; ++index)
+			{
+				std::size_t length = 0;
+				const char* text = luaL_tolstring(lua, index, &length);
+				if (index > 1)
+					line += '	';
+				line.append(text, length);
+				lua_pop(lua, 1);
+			}
+			TN_INFO("{}", line);
+			return 0;
+		}
+
+		// Message handler for script calls. Adds the Lua stack to the error.
+		int Traceback(lua_State* lua)
+		{
+			const char* message = lua_tostring(lua, 1);
+			if (message == nullptr)
+				message = luaL_tolstring(lua, 1, nullptr);
+			luaL_traceback(lua, lua, message, 1);
+			return 1;
+		}
 
 		struct NativeBinding
 		{
@@ -149,6 +178,18 @@ namespace Tension
 		return std::string(text, length);
 	}
 
+	std::string ScriptCall::ToText(int index) const
+	{
+		if (m_Lua == nullptr || index < 0 || index >= m_ArgumentCount)
+			return {};
+		auto* lua = static_cast<lua_State*>(m_Lua);
+		std::size_t length = 0;
+		const char* text = luaL_tolstring(lua, index + 1, &length);
+		std::string result(text != nullptr ? text : "", text != nullptr ? length : 0);
+		lua_pop(lua, 1);
+		return result;
+	}
+
 	void ScriptCall::PushNumber(double value)
 	{
 		if (m_Lua == nullptr)
@@ -194,7 +235,11 @@ namespace Tension
 		m_State->Lua = luaL_newstate();
 		TN_CORE_ASSERT(m_State->Lua != nullptr, "Lua failed to create a state");
 		if (m_State->Lua != nullptr)
+		{
 			luaL_openlibs(m_State->Lua);
+			lua_pushcfunction(m_State->Lua, &LogPrint);
+			lua_setglobal(m_State->Lua, "print");
+		}
 	}
 
 	ScriptHost::~ScriptHost()
@@ -274,7 +319,7 @@ namespace Tension
 		return true;
 	}
 
-	std::optional<std::uint64_t> ScriptHost::LoadScript(std::string_view source)
+	std::optional<std::uint64_t> ScriptHost::LoadScript(std::string_view source, std::string_view name)
 	{
 		lua_State* lua = m_State->Lua;
 		if (lua == nullptr)
@@ -293,7 +338,8 @@ namespace Tension
 		lua_setfield(lua, -2, "__index");
 		lua_setmetatable(lua, -2);
 
-		if (luaL_loadbuffer(lua, source.data(), source.size(), "script") != LUA_OK)
+		const std::string chunkName = "@" + std::string(name.empty() ? std::string_view("script") : name);
+		if (luaL_loadbuffer(lua, source.data(), source.size(), chunkName.c_str()) != LUA_OK)
 		{
 			m_State->LastError = LuaString(lua, -1);
 			return std::nullopt;
@@ -412,6 +458,10 @@ namespace Tension
 		if (lua_type(lua, -1) != LUA_TFUNCTION)
 			return true;
 
+		lua_pushcfunction(lua, &Traceback);
+		lua_insert(lua, -2);
+		const int handler = lua_gettop(lua) - 1;
+
 		int argumentCount = 0;
 		if (argument != nullptr)
 		{
@@ -419,7 +469,7 @@ namespace Tension
 			argumentCount = 1;
 		}
 
-		if (lua_pcall(lua, argumentCount, 0, 0) != LUA_OK)
+		if (lua_pcall(lua, argumentCount, 0, handler) != LUA_OK)
 		{
 			m_State->LastError = LuaString(lua, -1);
 			return false;

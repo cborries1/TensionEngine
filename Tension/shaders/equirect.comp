@@ -1,0 +1,29 @@
+#version 450
+#extension GL_GOOGLE_include_directive : require
+#include "cubemap.glsl"
+
+layout(local_size_x = 8, local_size_y = 8, local_size_z = 1) in;
+
+layout(set = 0, binding = 0) uniform texture2D uSource;
+layout(set = 0, binding = 128) uniform sampler uLinearWrap;
+layout(set = 0, binding = 384, rgba16f) uniform writeonly image2DArray uOutput;
+
+layout(push_constant) uniform EquirectConstants
+{
+	vec4 Params; // x face size, y intensity clamp
+} uEquirect;
+
+// Converts a latitude-longitude HDR image to cube faces. +Y is up, and -Z is the image center.
+void main()
+{
+	uint size = uint(uEquirect.Params.x);
+	if (gl_GlobalInvocationID.x >= size || gl_GlobalInvocationID.y >= size)
+		return;
+
+	vec3 direction = CubeDirection(gl_GlobalInvocationID, size);
+	vec2 uv = vec2(atan(direction.x, -direction.z) / (2.0 * kPi) + 0.5, acos(clamp(direction.y, -1.0, 1.0)) / kPi);
+	vec3 color = textureLod(sampler2D(uSource, uLinearWrap), uv, 0.0).rgb;
+	// A very bright sun pixel in an HDRI causes sparkling in the prefiltered maps. Clamp it.
+	color = min(color, vec3(uEquirect.Params.y));
+	imageStore(uOutput, ivec3(gl_GlobalInvocationID), vec4(color, 1.0));
+}

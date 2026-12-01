@@ -34,10 +34,11 @@ namespace Tension
 		void AddQuad(MeshPrimitive& primitive, Vector3 a, Vector3 b, Vector3 c, Vector3 d, Vector3 normal)
 		{
 			const auto base = static_cast<std::uint32_t>(primitive.Vertices.size());
-			primitive.Vertices.push_back(MakeVertex(a, normal, Vector2(0.0f, 0.0f)));
-			primitive.Vertices.push_back(MakeVertex(b, normal, Vector2(1.0f, 0.0f)));
-			primitive.Vertices.push_back(MakeVertex(c, normal, Vector2(1.0f, 1.0f)));
-			primitive.Vertices.push_back(MakeVertex(d, normal, Vector2(0.0f, 1.0f)));
+			// a is the bottom-left corner seen from outside. Texture rows start at the top (v = 0), as in glTF.
+			primitive.Vertices.push_back(MakeVertex(a, normal, Vector2(0.0f, 1.0f)));
+			primitive.Vertices.push_back(MakeVertex(b, normal, Vector2(1.0f, 1.0f)));
+			primitive.Vertices.push_back(MakeVertex(c, normal, Vector2(1.0f, 0.0f)));
+			primitive.Vertices.push_back(MakeVertex(d, normal, Vector2(0.0f, 0.0f)));
 			AddTriangle(primitive, base, base + 1, base + 2);
 			AddTriangle(primitive, base, base + 2, base + 3);
 		}
@@ -53,6 +54,7 @@ namespace Tension
 			material.RoughnessFactor = 0.6f;
 			mesh.Materials.push_back(material);
 			primitive.MaterialIndex = 0;
+			GenerateTangents(primitive);
 			mesh.Primitives.push_back(std::move(primitive));
 			return mesh;
 		}
@@ -84,8 +86,8 @@ namespace Tension
 		Mesh CreateSphere(float diameter)
 		{
 			const float radius = Extent(diameter) * 0.5f;
-			constexpr int stacks = 8;
-			constexpr int slices = 12;
+			constexpr int stacks = 32;
+			constexpr int slices = 48;
 			MeshPrimitive primitive;
 			for (int stack = 0; stack < stacks; ++stack)
 			{

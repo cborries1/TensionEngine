@@ -3,11 +3,10 @@
 #include "Tension/Renderer/Camera.h"
 #include "Tension/Renderer/EnvironmentLibrary.h"
 #include "Tension/Renderer/MeshLibrary.h"
-#include "Tension/Renderer/PbrBrdf.h"
-#include "Tension/Renderer/RenderWorld.h"
+#include "Tension/Renderer/RenderScene.h"
+#include "Tension/Renderer/TextureLibrary.h"
 #include "Tension/Scene/Scene.h"
 
-#include <cstdint>
 #include <filesystem>
 #include <string>
 
@@ -18,19 +17,31 @@ namespace Tension
 	// Prefabs are skipped. aspect is width divided by height. Returns false when no valid camera exists.
 	bool MakePlayCamera(const Scene& scene, float aspect, Camera& camera);
 
-	// The first directional light, aimed along that entity's local -Z.
-	// A scene with no light uses the default sun direction (-0.3, -1, -0.2).
-	DirectionalLight SceneDirectionalLight(const Scene& scene);
-
 	// The view used when a scene has no camera component.
 	Camera DefaultSceneCamera(float aspect);
 
-	// Instances, camera, sun, image-based light, soft shadows, SSAO, and ACES tonemapping for one frame.
-	// Relative mesh and environment paths resolve from assetRoot.
-	// A missing mesh or environment is reported in error and that part is skipped. Other instances are still returned.
-	// An empty environment path leaves RenderWorld::Environment null so the renderer uses its neutral light.
-	RenderWorld BuildSceneFrame(const Scene& scene, MeshLibrary& meshes, EnvironmentLibrary& environments,
-								const Camera& camera, std::uint32_t width, std::uint32_t height,
-								const std::filesystem::path& assetRoot, std::string& error);
+	RenderView ToRenderView(const Camera& camera);
+
+	// The first directional light, aimed along that entity's local -Z. hasSun is false when the scene has none.
+	RenderSun SceneSun(const Scene& scene, bool& hasSun);
+
+	// Resolves a scene-relative asset path. Returns empty when the file does not exist.
+	std::filesystem::path ResolveSceneAsset(const std::filesystem::path& path, const std::filesystem::path& assetRoot);
+
+	// The assets a scene view loads from. Paths in components resolve from AssetRoot.
+	struct SceneAssets
+	{
+		MeshLibrary* Meshes = nullptr;
+		TextureLibrary* Textures = nullptr;
+		EnvironmentLibrary* Environments = nullptr;
+		std::filesystem::path AssetRoot;
+	};
+
+	// Everything the renderer needs to draw the scene from camera: meshes, primitives, materials,
+	// lights, environment, shadows, and post-processing. Prefabs are not drawn.
+	// selection, when valid, is drawn with the editor outline (with its descendants).
+	// A missing asset is reported in error, and the rest of the scene is still returned.
+	RenderScene BuildRenderScene(const Scene& scene, SceneAssets& assets, const Camera& camera, Entity selection,
+								 std::string& error);
 
 } // namespace Tension

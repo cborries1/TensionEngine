@@ -1,11 +1,8 @@
 #include "GameExport.h"
 
-#include "Tension/Scene/SceneDocument.h"
-
-#include <fstream>
-#include <iterator>
-#include <unordered_map>
-#include <utility>
+#include <algorithm>
+#include <cctype>
+#include <system_error>
 
 namespace Tension::Editor
 {
@@ -13,206 +10,149 @@ namespace Tension::Editor
 	namespace
 	{
 
-		std::filesystem::path ResolveAsset(const std::filesystem::path& root, const std::filesystem::path& path)
+		bool IsInside(const std::filesystem::path& child, const std::filesystem::path& parent)
 		{
-			std::error_code error;
-			if (path.is_absolute())
-				return std::filesystem::is_regular_file(path, error) ? path : std::filesystem::path{};
-
-			if (!root.empty())
-			{
-				const std::filesystem::path rooted = root / path;
-				if (std::filesystem::is_regular_file(rooted, error))
-					return rooted;
-			}
-
-			if (std::filesystem::is_regular_file(path, error))
-				return path;
-			return {};
+			const std::filesystem::path relative = child.lexically_relative(parent);
+			return !relative.empty() && *relative.begin() != "..";
 		}
 
-		std::string UniqueFileName(const std::filesystem::path& source, std::unordered_map<std::string, int>& used)
+		bool IsEditorFile(const std::filesystem::path& path)
 		{
-			const std::string name = source.filename().string();
-			int& count = used[name];
-			++count;
-			if (count == 1)
-				return name;
-			return std::to_string(count) + "-" + name;
-		}
-
-		bool CopyFile(const std::filesystem::path& source, const std::filesystem::path& destination,
-					  std::string& error);
-
-		bool CopyGltfDependencies(const std::filesystem::path& source, const std::filesystem::path& destination,
-								  std::string& error)
-		{
-			if (source.extension() != ".gltf")
-				return true;
-
-			std::ifstream file(source, std::ios::binary);
-			if (!file)
-			{
-				error = "Mesh file could not be read";
-				return false;
-			}
-
-			const std::string text((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
-			const std::string key = "\"uri\"";
-			std::size_t index = 0;
-			while ((index = text.find(key, index)) != std::string::npos)
-			{
-				index += key.size();
-				while (index < text.size() && (text[index] == ' ' || text[index] == '\t' || text[index] == '\n' ||
-											   text[index] == '\r' || text[index] == ':'))
-					++index;
-				if (index >= text.size() || text[index] != '"')
-					continue;
-
-				++index;
-				const std::size_t end = text.find('"', index);
-				if (end == std::string::npos)
-				{
-					error = "glTF uri is unfinished";
-					return false;
-				}
-
-				const std::string uri = text.substr(index, end - index);
-				index = end + 1;
-				if (uri.empty() || uri.rfind("data:", 0) == 0)
-					continue;
-
-				const std::filesystem::path relative(uri);
-				if (relative.is_absolute())
-				{
-					error = "glTF uri is absolute";
-					return false;
-				}
-
-				const std::filesystem::path from = source.parent_path() / relative;
-				const std::filesystem::path to = destination.parent_path() / relative;
-				if (!std::filesystem::is_regular_file(from))
-				{
-					error = "glTF dependency is missing";
-					return false;
-				}
-				if (!CopyFile(from, to, error))
-					return false;
-			}
-
-			return true;
-		}
-
-		bool CopyFile(const std::filesystem::path& source, const std::filesystem::path& destination, std::string& error)
-		{
-			std::error_code filesystemError;
-			std::filesystem::create_directories(destination.parent_path(), filesystemError);
-			if (filesystemError)
-			{
-				error = filesystemError.message();
-				return false;
-			}
-
-			std::filesystem::copy_file(source, destination, std::filesystem::copy_options::overwrite_existing,
-									   filesystemError);
-			if (filesystemError)
-			{
-				error = filesystemError.message();
-				return false;
-			}
-
-			const std::filesystem::perms permissions = std::filesystem::status(source, filesystemError).permissions();
-			if (!filesystemError)
-				std::filesystem::permissions(destination, permissions, filesystemError);
-			if (filesystemError)
-			{
-				error = filesystemError.message();
-				return false;
-			}
-
-			return true;
+			std::string extension = path.extension().string();
+			std::transform(extension.begin(), extension.end(), extension.begin(),
+						   [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+			return extension == ".log" || extension == ".ini" || extension == ".tmp";
 		}
 
 	} // namespace
 
+	std::string ExecutableName(const std::string& title)
+	{
+		std::string name;
+		for (const char character : title)
+		{
+			const unsigned char value = static_cast<unsigned char>(character);
+			if (std::isalnum(value) != 0 || character == ' ' || character == '-' || character == '_')
+				name += character;
+		}
+		while (!name.empty() && name.back() == ' ')
+			name.pop_back();
+		while (!name.empty() && name.front() == ' ')
+			name.erase(name.begin());
+		return name.empty() ? std::string("Game") : name;
+	}
+
 	GameExportResult ExportGame(const GameExportRequest& request)
 	{
 		GameExportResult result;
-		if (request.Source == nullptr)
+		std::error_code error;
+
+		const std::filesystem::path project = std::filesystem::weakly_canonical(request.ProjectDirectory, error);
+		if (error || !std::filesystem::is_directory(project))
 		{
-			result.Error = "Export has no scene";
+			result.Error = "Project directory does not exist";
+			return result;
+		}
+		const std::filesystem::path scene = std::filesystem::weakly_canonical(request.StartScene, error);
+		if (error || !std::filesystem::is_regular_file(scene))
+		{
+			result.Error = "Save the scene before exporting";
+			return result;
+		}
+		if (!IsInside(scene, project))
+		{
+			result.Error = "The start scene must be inside the project directory";
+			return result;
+		}
+		if (!std::filesystem::is_regular_file(request.RuntimeExecutable, error))
+		{
+			result.Error = "Runtime executable is missing: " + request.RuntimeExecutable.generic_string();
 			return result;
 		}
 
-		std::error_code filesystemError;
-		if (!std::filesystem::is_regular_file(request.RuntimeExecutable, filesystemError) || filesystemError)
+		const std::filesystem::path output = std::filesystem::weakly_canonical(request.OutputDirectory, error);
+		if (error || output.empty())
 		{
-			result.Error = "Runtime executable is missing";
+			result.Error = "Output directory is not valid";
+			return result;
+		}
+		if (output == project || IsInside(project, output))
+		{
+			result.Error = "The output directory cannot contain the project";
 			return result;
 		}
 
-		std::filesystem::create_directories(request.OutputDirectory, filesystemError);
-		if (filesystemError)
+		std::filesystem::create_directories(output, error);
+		if (error)
 		{
-			result.Error = filesystemError.message();
+			result.Error = "Output directory could not be created: " + error.message();
 			return result;
 		}
 
-		std::string text;
-		const SceneDocumentResult written = SceneDocument::Write(*request.Source, text);
-		if (!written.Ok)
-		{
-			result.Error = written.Error;
-			return result;
-		}
+		const std::filesystem::path data = output / "data";
+		std::filesystem::remove_all(data, error);
+		error.clear();
 
-		Scene exported;
-		const SceneDocumentResult read = SceneDocument::Read(exported, text);
-		if (!read.Ok)
+		for (auto iterator = std::filesystem::recursive_directory_iterator(project, error);
+			 !error && iterator != std::filesystem::recursive_directory_iterator(); iterator.increment(error))
 		{
-			result.Error = read.Error;
-			return result;
-		}
-
-		std::unordered_map<std::string, int> usedNames;
-		for (const Entity entity : exported.GetEntities())
-		{
-			MeshComponent* mesh = exported.TryGetComponent<MeshComponent>(entity);
-			if (mesh == nullptr || mesh->AssetPath.empty())
+			const std::filesystem::path source = iterator->path();
+			const std::filesystem::path canonical = std::filesystem::weakly_canonical(source, error);
+			if (error)
+				break;
+			if (canonical == output || IsInside(canonical, output))
+			{
+				if (iterator->is_directory())
+					iterator.disable_recursion_pending();
+				continue;
+			}
+			if (!iterator->is_regular_file() || IsEditorFile(source))
 				continue;
 
-			const std::filesystem::path source = ResolveAsset(request.AssetRoot, mesh->AssetPath);
-			if (source.empty())
+			const std::filesystem::path destination = data / source.lexically_relative(project);
+			std::filesystem::create_directories(destination.parent_path(), error);
+			if (!error)
+				std::filesystem::copy_file(source, destination, std::filesystem::copy_options::overwrite_existing,
+										   error);
+			if (error)
 			{
-				result.Error = "Mesh file is missing";
+				result.Error = "Could not copy " + source.generic_string() + ": " + error.message();
 				return result;
 			}
-
-			const std::string fileName = UniqueFileName(source, usedNames);
-			const std::filesystem::path destination = request.OutputDirectory / "assets" / fileName;
-			if (!CopyFile(source, destination, result.Error))
-				return result;
-			if (!CopyGltfDependencies(source, destination, result.Error))
-				return result;
-
-			mesh->AssetPath = "assets/" + fileName;
+			++result.FilesCopied;
 		}
-
-		const std::filesystem::path sceneFile = request.OutputDirectory / "game.tscene";
-		const SceneDocumentResult saved = SceneDocument::Save(exported, sceneFile);
-		if (!saved.Ok)
+		if (error)
 		{
-			result.Error = saved.Error;
+			result.Error = "Could not read the project directory: " + error.message();
 			return result;
 		}
 
-		const std::filesystem::path executable = request.OutputDirectory / request.RuntimeExecutable.filename();
-		if (!CopyFile(request.RuntimeExecutable, executable, result.Error))
+		const std::filesystem::path executable =
+			output / (ExecutableName(request.Config.Title) + request.RuntimeExecutable.extension().string());
+		std::filesystem::copy_file(request.RuntimeExecutable, executable,
+								   std::filesystem::copy_options::overwrite_existing, error);
+		if (error)
+		{
+			result.Error = "Could not copy the runtime: " + error.message();
 			return result;
+		}
+		std::filesystem::permissions(executable,
+									 std::filesystem::perms::owner_exec | std::filesystem::perms::group_exec |
+										 std::filesystem::perms::others_exec,
+									 std::filesystem::perm_options::add, error);
+		error.clear();
 
-		result.Ok = true;
+		GameConfig config = request.Config;
+		config.StartScene = (std::filesystem::path("data") / scene.lexically_relative(project)).generic_string();
+		std::string writeError;
+		if (!config.Save(output / GameConfig::FileName, writeError))
+		{
+			result.Error = writeError;
+			return result;
+		}
+
 		result.Executable = executable;
-		result.SceneFile = sceneFile;
+		result.Ok = true;
 		return result;
 	}
 

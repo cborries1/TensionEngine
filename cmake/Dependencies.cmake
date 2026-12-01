@@ -1,7 +1,9 @@
 include(FetchContent)
 
-# Pins are tags, except NVRHI, which publishes no release tags.
+# Pins are tags where the project publishes them.
 # NVRHI commit 648f745142a929a1a61c91799a3be1f6969bbcf8 is main as of 2026-11-12.
+# ImGuizmo commit 5b473bc30438dc128520b90b688745bca85c4a91 is master as of 2026-11-24.
+# portable-file-dialogs commit c12ea8c9a727f5320a2b4570aee863bbede2a204 is main as of 2025-03-21.
 
 set(GLFW_BUILD_DOCS OFF CACHE BOOL "" FORCE)
 set(GLFW_BUILD_TESTS OFF CACHE BOOL "" FORCE)
@@ -91,7 +93,8 @@ FetchContent_Declare(
 
 set(GLSLANG_TESTS OFF CACHE BOOL "" FORCE)
 set(GLSLANG_ENABLE_INSTALL OFF CACHE BOOL "" FORCE)
-set(ENABLE_GLSLANG_BINARIES OFF CACHE BOOL "" FORCE)
+# The glslang standalone compiler turns engine GLSL into SPIR-V at build time.
+set(ENABLE_GLSLANG_BINARIES ON CACHE BOOL "" FORCE)
 set(ENABLE_SPVREMAPPER OFF CACHE BOOL "" FORCE)
 set(ENABLE_OPT OFF CACHE BOOL "" FORCE)
 set(ENABLE_HLSL OFF CACHE BOOL "" FORCE)
@@ -120,16 +123,32 @@ FetchContent_Declare(
 	GIT_SHALLOW TRUE
 )
 
-# Dear ImGui is the editor's immediate-mode interface. SOURCE_SUBDIR skips its examples.
+# Dear ImGui draws the editor and in-game text. SOURCE_SUBDIR skips its examples.
 FetchContent_Declare(
 	imgui
 	GIT_REPOSITORY https://github.com/ocornut/imgui.git
-	GIT_TAG v1.91.9b-docking
+	GIT_TAG v1.93.1-docking
 	GIT_SHALLOW TRUE
 	SOURCE_SUBDIR do-not-add
 )
 
-FetchContent_MakeAvailable(glfw glm nvrhi miniaudio lua cgltf stb glslang reactphysics3d imgui)
+FetchContent_Declare(
+	imguizmo
+	GIT_REPOSITORY https://github.com/CedricGuillemet/ImGuizmo.git
+	GIT_TAG 5b473bc30438dc128520b90b688745bca85c4a91
+	SOURCE_SUBDIR do-not-add
+)
+
+# Native open and save dialogs for the editor. Header only.
+FetchContent_Declare(
+	portable_file_dialogs
+	GIT_REPOSITORY https://github.com/samhocevar/portable-file-dialogs.git
+	GIT_TAG c12ea8c9a727f5320a2b4570aee863bbede2a204
+	SOURCE_SUBDIR do-not-add
+)
+
+FetchContent_MakeAvailable(glfw glm nvrhi miniaudio lua cgltf stb glslang reactphysics3d imgui imguizmo
+	portable_file_dialogs)
 
 # DefaultLogger calls std::chrono::system_clock and includes <ctime> only.
 # MSVC declares that clock from <chrono>, not from <ctime> or <mutex>.
@@ -225,21 +244,35 @@ if(NOT EXISTS "${imgui_SOURCE_DIR}/imgui.cpp")
 	message(FATAL_ERROR "Pinned Dear ImGui sources are missing imgui.cpp")
 endif()
 
+# Dear ImGui, its GLFW platform backend, and ImGuizmo. The engine supplies the NVRHI renderer backend.
 add_library(TensionImGui STATIC
 	"${imgui_SOURCE_DIR}/imgui.cpp"
 	"${imgui_SOURCE_DIR}/imgui_draw.cpp"
 	"${imgui_SOURCE_DIR}/imgui_tables.cpp"
 	"${imgui_SOURCE_DIR}/imgui_widgets.cpp"
 	"${imgui_SOURCE_DIR}/misc/cpp/imgui_stdlib.cpp"
+	"${imgui_SOURCE_DIR}/backends/imgui_impl_glfw.cpp"
+	"${imguizmo_SOURCE_DIR}/src/ImGuizmo.cpp"
 )
 add_library(Tension::ImGui ALIAS TensionImGui)
 target_include_directories(TensionImGui PUBLIC
 	"${imgui_SOURCE_DIR}"
+	"${imgui_SOURCE_DIR}/backends"
 	"${imgui_SOURCE_DIR}/misc/cpp"
+	"${imguizmo_SOURCE_DIR}/src"
 )
+target_compile_definitions(TensionImGui PUBLIC IMGUI_DEFINE_MATH_OPERATORS IMGUI_DISABLE_OBSOLETE_FUNCTIONS)
+target_link_libraries(TensionImGui PUBLIC glfw)
 target_compile_options(TensionImGui PRIVATE
 	$<$<CXX_COMPILER_ID:GNU,Clang,AppleClang>:-w>
 )
 if(MSVC)
 	target_compile_options(TensionImGui PRIVATE /w)
 endif()
+
+add_library(TensionFileDialogs INTERFACE)
+add_library(Tension::FileDialogs ALIAS TensionFileDialogs)
+target_include_directories(TensionFileDialogs SYSTEM INTERFACE "${portable_file_dialogs_SOURCE_DIR}")
+
+# Fonts shipped with Dear ImGui (Apache 2.0 and SIL OFL), embedded in the editor binary.
+set(TENSION_IMGUI_FONT_DIRECTORY "${imgui_SOURCE_DIR}/misc/fonts" CACHE INTERNAL "")

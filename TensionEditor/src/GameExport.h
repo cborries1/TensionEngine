@@ -1,6 +1,6 @@
 #pragma once
 
-#include "Tension/Scene/Scene.h"
+#include "Tension/Core/GameConfig.h"
 
 #include <filesystem>
 #include <string>
@@ -10,10 +10,13 @@ namespace Tension::Editor
 
 	struct GameExportRequest
 	{
-		const Scene* Source = nullptr;
-		std::filesystem::path AssetRoot;
+		// The folder that holds the game's scenes, scripts, and assets. Everything under it is copied.
+		std::filesystem::path ProjectDirectory;
+		// The saved scene the game starts with. Must be inside ProjectDirectory.
+		std::filesystem::path StartScene;
 		std::filesystem::path OutputDirectory;
 		std::filesystem::path RuntimeExecutable;
+		GameConfig Config;
 	};
 
 	struct GameExportResult
@@ -21,12 +24,18 @@ namespace Tension::Editor
 		bool Ok = false;
 		std::string Error;
 		std::filesystem::path Executable;
-		std::filesystem::path SceneFile;
+		std::size_t FilesCopied = 0;
 	};
 
-	// Copies a runtime executable and writes game.tscene beside it.
-	// Mesh assets are copied under assets/ and the scene paths are rewritten to match.
-	// The runtime has no editor commands. Launching it plays game.tscene.
+	// Builds a folder that runs the game without the editor:
+	//   <Title>.exe        the runtime, renamed after the game
+	//   game.cfg           title, window size, and the start scene
+	//   data/...           a copy of the project directory
+	// Scene paths are relative to their scene file, so they keep working inside data/.
+	// Editor files (.log, .ini) and the output directory itself are not copied.
 	GameExportResult ExportGame(const GameExportRequest& request);
+
+	// A file name made from a game title: letters, digits, spaces, '-' and '_' are kept.
+	std::string ExecutableName(const std::string& title);
 
 } // namespace Tension::Editor

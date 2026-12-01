@@ -2,55 +2,78 @@
 
 #include "Tension/Platform/Window.h"
 
-#include <array>
-#include <chrono>
 #include <cstdint>
-#include <vector>
 
 struct GLFWwindow;
 
 namespace Tension
 {
 
-	class GLFWWindow : public Window
+	class GLFWWindow final : public Window
 	{
 	public:
 		explicit GLFWWindow(const WindowSpec& spec);
 		~GLFWWindow() override;
 
+		GLFWWindow(const GLFWWindow&) = delete;
+		GLFWWindow& operator=(const GLFWWindow&) = delete;
+
+		void BeginInputFrame() override;
 		void PollEvents() override;
+		void WaitEvents(double timeoutSeconds) override;
 		bool ShouldClose() const override;
-		std::uint32_t GetWidth() const override;
-		std::uint32_t GetHeight() const override;
-		std::uint32_t GetLogicalWidth() const override;
-		std::uint32_t GetLogicalHeight() const override;
-		void* GetNativeHandle() const override;
+		void SetShouldClose(bool close) override;
+
+		std::uint32_t GetWidth() const override
+		{
+			return m_Width;
+		}
+		std::uint32_t GetHeight() const override
+		{
+			return m_Height;
+		}
+		float GetContentScale() const override;
+		void* GetNativeHandle() const override
+		{
+			return m_Handle;
+		}
 		void SetTitle(const std::string& title) override;
-		WindowCursor GetCursor() const override;
-		bool IsKeyDown(WindowKey key) const override;
-		void ConsumeInput(std::vector<WindowInputEvent>& events) override;
-		bool PresentPixels(const std::uint8_t* rgba, std::uint32_t width, std::uint32_t height) override;
+		void SetFullscreen(bool fullscreen) override;
+		bool IsFullscreen() const override
+		{
+			return m_Fullscreen;
+		}
+		void SetCursorLocked(bool locked) override;
+		bool IsCursorLocked() const override
+		{
+			return m_CursorLocked;
+		}
+
+		const InputState& GetInput() const override
+		{
+			return m_Input;
+		}
 
 	private:
 		static void FramebufferSizeCallback(GLFWwindow* handle, int width, int height);
-		static void WindowSizeCallback(GLFWwindow* handle, int width, int height);
 		static void MouseButtonCallback(GLFWwindow* handle, int button, int action, int mods);
 		static void KeyCallback(GLFWwindow* handle, int key, int scancode, int action, int mods);
-		static void CharCallback(GLFWwindow* handle, unsigned int codepoint);
+		static void CursorPositionCallback(GLFWwindow* handle, double x, double y);
 		static void ScrollCallback(GLFWwindow* handle, double xOffset, double yOffset);
+		static void FocusCallback(GLFWwindow* handle, int focused);
 
-		void PushKey(WindowKey key, bool down);
-		void PaceFrame();
+		void RefreshSize();
 
 		GLFWwindow* m_Handle = nullptr;
 		std::uint32_t m_Width = 0;
 		std::uint32_t m_Height = 0;
-		std::uint32_t m_LogicalWidth = 0;
-		std::uint32_t m_LogicalHeight = 0;
-		std::vector<WindowInputEvent> m_Events;
-		std::array<bool, static_cast<std::size_t>(WindowKey::Count)> m_KeyDown{};
-		std::chrono::steady_clock::time_point m_NextPresent{};
-		bool m_PresentClockStarted = false;
+		InputState m_Input;
+		bool m_Fullscreen = false;
+		bool m_CursorLocked = false;
+		int m_WindowedX = 0;
+		int m_WindowedY = 0;
+		int m_WindowedWidth = 0;
+		int m_WindowedHeight = 0;
 	};
 
 } // namespace Tension

@@ -1,0 +1,57 @@
+#version 450
+#extension GL_GOOGLE_include_directive : require
+#include "cubemap.glsl"
+
+layout(local_size_x = 8, local_size_y = 8, local_size_z = 1) in;
+
+layout(set = 0, binding = 384, rgba16f) uniform writeonly image2DArray uOutput;
+
+layout(push_constant) uniform SkyConstants
+{
+	vec4 SunDirection;  // xyz toward the sun, w face size
+	vec4 SunColor;      // rgb, w intensity
+	vec4 ZenithColor;   // rgb, w sky intensity
+	vec4 HorizonColor;  // rgb
+	vec4 GroundColor;   // rgb
+} uSky;
+
+// Analytic daylight sky. Colors shift toward the horizon and warm as the sun drops.
+// The sun disk is drawn by the sky pass, not here, so image-based light does not double the sun.
+vec3 SkyRadiance(vec3 direction)
+{
+	vec3 sun = normalize(uSky.SunDirection.xyz);
+	float sunHeight = clamp(sun.y, -0.2, 1.0);
+	float daylight = smoothstep(-0.15, 0.25, sunHeight);
+
+	vec3 zenith = uSky.ZenithColor.rgb * mix(0.08, 1.0, daylight);
+	vec3 horizon = mix(vec3(0.95, 0.55, 0.32), uSky.HorizonColor.rgb, smoothstep(0.0, 0.35, sunHeight));
+	horizon *= mix(0.12, 1.0, daylight);
+
+	float height = direction.y;
+	vec3 sky;
+	if (height >= 0.0)
+	{
+		float t = pow(height, 0.45);
+		sky = mix(horizon, zenith, t);
+	}
+	else
+	{
+		vec3 ground = uSky.GroundColor.rgb * mix(0.1, 1.0, daylight);
+		sky = mix(horizon * 0.85, ground, smoothstep(0.0, 0.12, -height));
+	}
+
+	float cosSun = max(dot(direction, sun), 0.0);
+	vec3 glow = uSky.SunColor.rgb * (pow(cosSun, 6.0) * 0.18 + pow(cosSun, 64.0) * 0.6);
+	glow *= smoothstep(-0.1, 0.05, height) * daylight;
+	return (sky + glow * uSky.SunColor.w * 0.25) * uSky.ZenithColor.w;
+}
+
+void main()
+{
+	uint size = uint(uSky.SunDirection.w);
+	if (gl_GlobalInvocationID.x >= size || gl_GlobalInvocationID.y >= size)
+		return;
+
+	vec3 direction = CubeDirection(gl_GlobalInvocationID, size);
+	imageStore(uOutput, ivec3(gl_GlobalInvocationID), vec4(SkyRadiance(direction), 1.0));
+}

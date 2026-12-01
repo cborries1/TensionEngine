@@ -1,7 +1,6 @@
 #include "Tension/Renderer/MeshLibrary.h"
 
 #include "Tension/Renderer/GltfImporter.h"
-#include "Tension/Renderer/PbrMaterial.h"
 #include "Tension/Renderer/PrimitiveMesh.h"
 
 #include <format>
@@ -12,29 +11,6 @@ namespace Tension
 
 	namespace
 	{
-
-		std::string MaterialKey(const MaterialComponent& material)
-		{
-			return std::format("{}|{:.9g}|{:.9g}|{:.9g}|{:.9g}|{:.9g}|{:.9g}|{:.9g}|{:.9g}|{:.9g}", material.Name,
-							   material.BaseColorFactor.x, material.BaseColorFactor.y, material.BaseColorFactor.z,
-							   material.BaseColorFactor.w, material.MetallicFactor, material.RoughnessFactor,
-							   material.EmissiveFactor.x, material.EmissiveFactor.y, material.EmissiveFactor.z);
-		}
-
-		void ApplyMaterial(Mesh& mesh, const MaterialComponent& material)
-		{
-			if (mesh.Materials.empty())
-				mesh.Materials.push_back(PbrMaterial{});
-
-			for (PbrMaterial& slot : mesh.Materials)
-			{
-				slot.Name = material.Name;
-				slot.BaseColorFactor = material.BaseColorFactor;
-				slot.MetallicFactor = SaturateFactor(material.MetallicFactor);
-				slot.RoughnessFactor = SaturateFactor(material.RoughnessFactor);
-				slot.EmissiveFactor = material.EmissiveFactor;
-			}
-		}
 
 		std::filesystem::path AbsolutePath(const std::filesystem::path& path, std::string& error)
 		{
@@ -94,6 +70,7 @@ namespace Tension
 		cached.Time = time;
 		cached.Size = size;
 		cached.Asset = imported.Asset;
+		cached.Asset.Revision = NextAssetRevision();
 		const auto stored = m_Meshes.insert_or_assign(cacheKey, std::move(cached));
 		return &stored.first->second;
 	}
@@ -107,33 +84,7 @@ namespace Tension
 		return &cached->Asset;
 	}
 
-	const Mesh* MeshLibrary::LoadWithMaterial(const std::filesystem::path& path, const MaterialComponent& material,
-											  std::string& error)
-	{
-		error.clear();
-		const CachedMesh* source = Import(path, error);
-		if (source == nullptr)
-			return nullptr;
-
-		const std::filesystem::path absolute = AbsolutePath(path, error);
-		if (absolute.empty())
-			return nullptr;
-
-		const std::string cacheKey = absolute.string() + "\n" + MaterialKey(material);
-		const auto found = m_Meshes.find(cacheKey);
-		if (found != m_Meshes.end() && found->second.Time == source->Time && found->second.Size == source->Size)
-			return &found->second.Asset;
-
-		CachedMesh cached;
-		cached.Time = source->Time;
-		cached.Size = source->Size;
-		cached.Asset = source->Asset;
-		ApplyMaterial(cached.Asset, material);
-		const auto stored = m_Meshes.insert_or_assign(cacheKey, std::move(cached));
-		return &stored.first->second.Asset;
-	}
-
-	const Mesh* MeshLibrary::Shape(const PrimitiveComponent& primitive, const MaterialComponent* material)
+	const Mesh* MeshLibrary::Shape(const PrimitiveComponent& primitive)
 	{
 		const char* shapeName = "cube";
 		if (primitive.Shape == PrimitiveShape::Sphere)
@@ -141,18 +92,15 @@ namespace Tension
 		else if (primitive.Shape == PrimitiveShape::Plane)
 			shapeName = "plane";
 
-		std::string key =
+		const std::string key =
 			std::format("{}|{:.9g}|{:.9g}|{:.9g}", shapeName, primitive.Size.x, primitive.Size.y, primitive.Size.z);
-		if (material != nullptr)
-			key += "\n" + MaterialKey(*material);
 
 		const auto found = m_Shapes.find(key);
 		if (found != m_Shapes.end())
 			return &found->second;
 
 		Mesh mesh = CreatePrimitiveMesh(primitive);
-		if (material != nullptr)
-			ApplyMaterial(mesh, *material);
+		mesh.Revision = NextAssetRevision();
 		const auto stored = m_Shapes.insert_or_assign(key, std::move(mesh));
 		return &stored.first->second;
 	}

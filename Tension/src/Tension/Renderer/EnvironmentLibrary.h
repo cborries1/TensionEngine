@@ -1,6 +1,6 @@
 #pragma once
 
-#include "Tension/Renderer/ImageBasedLight.h"
+#include "Tension/Renderer/Image.h"
 
 #include <cstdint>
 #include <filesystem>
@@ -11,25 +11,29 @@
 namespace Tension
 {
 
-	// Caches image-based light baked from Radiance HDR files.
-	// Pointers stay valid until the library is destroyed. A changed file is baked again.
+	struct EnvironmentImage
+	{
+		Image Pixels;
+		std::uint64_t Revision = 0;
+	};
+
+	// Caches decoded Radiance HDR (.hdr) environment images. The renderer bakes image-based
+	// lighting from them on the GPU. Pointers stay valid until the library is destroyed.
+	// A changed file is decoded again into the same object with a new Revision.
 	class EnvironmentLibrary
 	{
 	public:
-		const ImageBasedLight* Load(const std::filesystem::path& path, std::string& error);
-
-		// Face sizes and sample counts used for a viewport bake.
-		static IblSettings BakeSettings();
+		const EnvironmentImage* Load(const std::filesystem::path& path, std::string& error);
 
 	private:
-		struct CachedLight
+		struct CachedImage
 		{
 			std::filesystem::file_time_type Time{};
 			std::uintmax_t Size = 0;
-			std::unique_ptr<ImageBasedLight> Light;
+			std::unique_ptr<EnvironmentImage> Image;
 		};
 
-		std::unordered_map<std::string, CachedLight> m_Lights;
+		std::unordered_map<std::string, CachedImage> m_Images;
 	};
 
 } // namespace Tension

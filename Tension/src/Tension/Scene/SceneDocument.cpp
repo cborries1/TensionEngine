@@ -47,6 +47,10 @@ namespace Tension
 			CameraComponent Camera{};
 			bool HasLight = false;
 			DirectionalLightComponent Light{};
+			bool HasPointLight = false;
+			PointLightComponent PointLight{};
+			bool HasSpotLight = false;
+			SpotLightComponent SpotLight{};
 			bool HasScript = false;
 			ScriptComponent Script{};
 		};
@@ -55,8 +59,7 @@ namespace Tension
 		{
 			bool HasGravity = false;
 			Vector3 Gravity{0.0f, -9.81f, 0.0f};
-			std::string Environment;
-			float Exposure = 1.0f;
+			SceneSettings Settings;
 			std::vector<ParsedEntity> Entities;
 		};
 
@@ -488,11 +491,13 @@ namespace Tension
 
 			if (keyword == "light")
 			{
-				if (tokens.size() != 5)
+				if (tokens.size() != 5 && tokens.size() != 6)
 				{
-					error = "light expects a color and an intensity";
+					error = "light expects a color, an intensity, and an optional shadow flag";
 					return false;
 				}
+				if (tokens.size() == 6 && !ParseFlag(tokens[5], entity.Light.CastShadows, error))
+					return false;
 				float values[4] = {};
 				for (std::size_t index = 0; index < 4; ++index)
 				{
@@ -505,6 +510,69 @@ namespace Tension
 				entity.Light.Color = Vector3(values[0], values[1], values[2]);
 				entity.Light.Intensity = values[3];
 				entity.HasLight = true;
+				return true;
+			}
+
+			if (keyword == "script-name")
+			{
+				if (tokens.size() != 2)
+				{
+					error = "script-name expects a name";
+					return false;
+				}
+				entity.Script.Name = tokens[1];
+				return true;
+			}
+
+			if (keyword == "point-light")
+			{
+				float values[5] = {};
+				if (!ParseFloats(tokens, 1, 5, values, error))
+					return false;
+				entity.PointLight.Color = Vector3(values[0], values[1], values[2]);
+				entity.PointLight.Intensity = values[3];
+				entity.PointLight.Range = values[4];
+				entity.HasPointLight = true;
+				return true;
+			}
+
+			if (keyword == "spot-light")
+			{
+				float values[7] = {};
+				if (!ParseFloats(tokens, 1, 7, values, error))
+					return false;
+				entity.SpotLight.Color = Vector3(values[0], values[1], values[2]);
+				entity.SpotLight.Intensity = values[3];
+				entity.SpotLight.Range = values[4];
+				entity.SpotLight.InnerAngle = values[5];
+				entity.SpotLight.OuterAngle = values[6];
+				entity.HasSpotLight = true;
+				return true;
+			}
+
+			if (keyword == "material-texture")
+			{
+				float uvScale = 1.0f;
+				if (tokens.size() != 3 || !ParseFloat(tokens[2], uvScale))
+				{
+					error = "material-texture expects a path and a UV scale";
+					return false;
+				}
+				entity.Material.BaseColorTexture = tokens[1];
+				entity.Material.UvScale = uvScale;
+				entity.HasMaterial = true;
+				return true;
+			}
+
+			if (keyword == "material-unlit")
+			{
+				if (tokens.size() != 2 || !ParseFlag(tokens[1], entity.Material.Unlit, error))
+				{
+					if (error.empty())
+						error = "material-unlit expects 0 or 1";
+					return false;
+				}
+				entity.HasMaterial = true;
 				return true;
 			}
 
@@ -538,6 +606,90 @@ namespace Tension
 			}
 
 			error = "Unknown scene keyword " + keyword;
+			return false;
+		}
+
+		// setting <name> <value...> lines hold SceneSettings fields other than environment and exposure.
+		bool ParseSetting(const std::vector<std::string>& tokens, SceneSettings& settings, std::string& error)
+		{
+			if (tokens.size() < 3)
+			{
+				error = "setting expects a name and a value";
+				return false;
+			}
+
+			const std::string& name = tokens[1];
+			const auto number = [&](float& value, float minimum)
+			{
+				if (tokens.size() != 3 || !ParseFloat(tokens[2], value) || value < minimum)
+				{
+					error = "setting " + name + " expects a number of at least " + FormatFloat(minimum);
+					return false;
+				}
+				return true;
+			};
+			const auto flag = [&](bool& value)
+			{
+				if (tokens.size() != 3)
+				{
+					error = "setting " + name + " expects 0 or 1";
+					return false;
+				}
+				return ParseFlag(tokens[2], value, error);
+			};
+
+			if (name == "environment-intensity")
+				return number(settings.EnvironmentIntensity, 0.0f);
+			if (name == "environment-rotation")
+				return number(settings.EnvironmentRotation, -1000.0f);
+			if (name == "show-sky")
+				return flag(settings.ShowSky);
+			if (name == "background")
+			{
+				float values[3] = {};
+				std::vector<std::string> shifted(tokens.begin() + 1, tokens.end());
+				if (!ParseFloats(shifted, 1, 3, values, error))
+					return false;
+				settings.BackgroundColor = Vector3(values[0], values[1], values[2]);
+				return true;
+			}
+			if (name == "shadows")
+				return flag(settings.Shadows);
+			if (name == "shadow-distance")
+				return number(settings.ShadowDistance, 1.0f);
+			if (name == "shadow-softness")
+				return number(settings.ShadowSoftness, 0.0f);
+			if (name == "tonemap")
+			{
+				if (tokens.size() == 3 && tokens[2] == "aces")
+					settings.Tonemap = ToneMapping::Aces;
+				else if (tokens.size() == 3 && tokens[2] == "agx")
+					settings.Tonemap = ToneMapping::AgX;
+				else if (tokens.size() == 3 && tokens[2] == "none")
+					settings.Tonemap = ToneMapping::None;
+				else
+				{
+					error = "setting tonemap expects aces, agx, or none";
+					return false;
+				}
+				return true;
+			}
+			if (name == "bloom")
+				return flag(settings.Bloom);
+			if (name == "bloom-strength")
+				return number(settings.BloomStrength, 0.0f);
+			if (name == "ao")
+				return flag(settings.AmbientOcclusion);
+			if (name == "ao-radius")
+				return number(settings.AmbientOcclusionRadius, 0.01f);
+			if (name == "ao-intensity")
+				return number(settings.AmbientOcclusionIntensity, 0.0f);
+			if (name == "antialiasing")
+				return flag(settings.AntiAliasing);
+			if (name == "vignette")
+				return number(settings.Vignette, 0.0f);
+
+			error = "Unknown setting " + name;
 			return false;
 		}
 
@@ -592,7 +744,7 @@ namespace Tension
 						error = "environment expects a path";
 						return false;
 					}
-					parsed.Environment = tokens[1];
+					parsed.Settings.Environment = tokens[1];
 					continue;
 				}
 
@@ -604,13 +756,20 @@ namespace Tension
 						error = "Exposure must be zero or positive";
 						return false;
 					}
-					parsed.Exposure = exposure;
+					parsed.Settings.Exposure = exposure;
+					continue;
+				}
+
+				if (tokens[0] == "setting")
+				{
+					if (!ParseSetting(tokens, parsed.Settings, error))
+						return false;
 					continue;
 				}
 
 				if (tokens[0] != "entity")
 				{
-					error = "Expected entity, gravity, environment, or exposure";
+					error = "Expected entity, gravity, environment, exposure, or setting";
 					return false;
 				}
 				if (tokens.size() != 1)
@@ -686,6 +845,19 @@ namespace Tension
 			return true;
 		}
 
+		const char* ToneMappingName(ToneMapping tonemap)
+		{
+			switch (tonemap)
+			{
+				case ToneMapping::AgX:
+					return "agx";
+				case ToneMapping::None:
+					return "none";
+				default:
+					return "aces";
+			}
+		}
+
 		bool ApplyParsed(Scene& scene, const ParsedScene& parsed, std::string& error)
 		{
 			if (!scene.Clear())
@@ -695,10 +867,7 @@ namespace Tension
 			}
 
 			scene.SetGravity(parsed.Gravity);
-			SceneLighting lighting;
-			lighting.Environment = parsed.Environment;
-			lighting.Exposure = parsed.Exposure;
-			scene.SetLighting(lighting);
+			scene.SetSettings(parsed.Settings);
 			std::vector<Entity> created;
 			created.reserve(parsed.Entities.size());
 			for (const ParsedEntity& parsedEntity : parsed.Entities)
@@ -756,8 +925,16 @@ namespace Tension
 					scene.AddComponent(entity, parsedEntity.Camera);
 				if (parsedEntity.HasLight)
 					scene.AddComponent(entity, parsedEntity.Light);
+				if (parsedEntity.HasPointLight)
+					scene.AddComponent(entity, parsedEntity.PointLight);
+				if (parsedEntity.HasSpotLight)
+					scene.AddComponent(entity, parsedEntity.SpotLight);
 				if (parsedEntity.HasScript)
+				{
 					scene.SetScript(entity, parsedEntity.Script.Source);
+					if (ScriptComponent* script = scene.TryGetComponent<ScriptComponent>(entity))
+						script->Name = parsedEntity.Script.Name;
+				}
 				created.push_back(entity);
 			}
 
@@ -793,7 +970,7 @@ namespace Tension
 			return result;
 		}
 
-		const SceneLighting& lighting = scene.GetLighting();
+		const SceneSettings& lighting = scene.GetSettings();
 		if (!std::isfinite(lighting.Exposure) || lighting.Exposure < 0.0f)
 		{
 			result.Error = "Exposure must be zero or positive";
@@ -814,6 +991,37 @@ namespace Tension
 			body += Quote(lighting.Environment);
 			body += "\n";
 		}
+
+		// Settings are written only when they differ from the defaults, so a default scene stays short.
+		const SceneSettings defaults;
+		const auto writeNumber = [&](const char* name, float value, float fallback)
+		{
+			if (value != fallback && std::isfinite(value))
+				body += std::format("setting {} {}\n", name, FormatFloat(value));
+		};
+		const auto writeFlag = [&](const char* name, bool value, bool fallback)
+		{
+			if (value != fallback)
+				body += std::format("setting {} {}\n", name, value ? 1 : 0);
+		};
+		writeNumber("environment-intensity", lighting.EnvironmentIntensity, defaults.EnvironmentIntensity);
+		writeNumber("environment-rotation", lighting.EnvironmentRotation, defaults.EnvironmentRotation);
+		writeFlag("show-sky", lighting.ShowSky, defaults.ShowSky);
+		if (lighting.BackgroundColor != defaults.BackgroundColor &&
+			RequireFinite(lighting.BackgroundColor, "Background", error))
+			body += "setting background " + FormatVector(lighting.BackgroundColor) + "\n";
+		writeFlag("shadows", lighting.Shadows, defaults.Shadows);
+		writeNumber("shadow-distance", lighting.ShadowDistance, defaults.ShadowDistance);
+		writeNumber("shadow-softness", lighting.ShadowSoftness, defaults.ShadowSoftness);
+		if (lighting.Tonemap != defaults.Tonemap)
+			body += std::format("setting tonemap {}\n", ToneMappingName(lighting.Tonemap));
+		writeFlag("bloom", lighting.Bloom, defaults.Bloom);
+		writeNumber("bloom-strength", lighting.BloomStrength, defaults.BloomStrength);
+		writeFlag("ao", lighting.AmbientOcclusion, defaults.AmbientOcclusion);
+		writeNumber("ao-radius", lighting.AmbientOcclusionRadius, defaults.AmbientOcclusionRadius);
+		writeNumber("ao-intensity", lighting.AmbientOcclusionIntensity, defaults.AmbientOcclusionIntensity);
+		writeFlag("antialiasing", lighting.AntiAliasing, defaults.AntiAliasing);
+		writeNumber("vignette", lighting.Vignette, defaults.Vignette);
 
 		const std::vector<Entity> entities = scene.GetEntities();
 		for (const Entity entity : entities)
@@ -980,7 +1188,7 @@ namespace Tension
 				}
 
 				body += "material ";
-				body += Quote(material->Name);
+				body += Quote(material->Name.empty() ? std::string("Material") : material->Name);
 				body += " ";
 				body += FormatFloat(material->BaseColorFactor.x);
 				body += " ";
@@ -996,6 +1204,11 @@ namespace Tension
 				body += " ";
 				body += FormatVector(material->EmissiveFactor);
 				body += "\n";
+				if (!material->BaseColorTexture.empty())
+					body += "material-texture " + Quote(material->BaseColorTexture) + " " +
+							FormatFloat(material->UvScale) + "\n";
+				if (material->Unlit)
+					body += "material-unlit 1\n";
 			}
 			if (const CameraComponent* camera = scene.TryGetComponent<CameraComponent>(entity))
 			{
@@ -1024,12 +1237,38 @@ namespace Tension
 				body += FormatVector(light->Color);
 				body += " ";
 				body += FormatFloat(light->Intensity);
-				body += "\n";
+				body += light->CastShadows ? " 1\n" : " 0\n";
+			}
+			if (const PointLightComponent* light = scene.TryGetComponent<PointLightComponent>(entity))
+			{
+				if (!RequireFinite(light->Color, "Light color", error) || !std::isfinite(light->Intensity) ||
+					!std::isfinite(light->Range))
+				{
+					result.Error = error.empty() ? "Point light value is not finite" : error;
+					return result;
+				}
+				body += "point-light " + FormatVector(light->Color) + " " + FormatFloat(light->Intensity) + " " +
+						FormatFloat(light->Range) + "\n";
+			}
+			if (const SpotLightComponent* light = scene.TryGetComponent<SpotLightComponent>(entity))
+			{
+				if (!RequireFinite(light->Color, "Light color", error) || !std::isfinite(light->Intensity) ||
+					!std::isfinite(light->Range) || !std::isfinite(light->InnerAngle) ||
+					!std::isfinite(light->OuterAngle))
+				{
+					result.Error = error.empty() ? "Spot light value is not finite" : error;
+					return result;
+				}
+				body += "spot-light " + FormatVector(light->Color) + " " + FormatFloat(light->Intensity) + " " +
+						FormatFloat(light->Range) + " " + FormatFloat(light->InnerAngle) + " " +
+						FormatFloat(light->OuterAngle) + "\n";
 			}
 			if (const ScriptComponent* script = scene.TryGetComponent<ScriptComponent>(entity))
 			{
 				if (!script->Source.empty())
 				{
+					if (!script->Name.empty())
+						body += "script-name " + Quote(script->Name) + "\n";
 					body += "script ";
 					body += std::to_string(script->Source.size());
 					body += "\n";
@@ -1044,6 +1283,12 @@ namespace Tension
 		text = std::move(body);
 		result.Ok = true;
 		return result;
+	}
+
+	bool SceneDocument::ApplySetting(const std::vector<std::string>& tokens, SceneSettings& settings,
+									 std::string& error)
+	{
+		return ParseSetting(tokens, settings, error);
 	}
 
 	SceneDocumentResult SceneDocument::Read(Scene& scene, std::string_view text)

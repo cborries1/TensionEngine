@@ -10,7 +10,8 @@ Tension is production software. A change is done when it builds with warnings as
 ## Where code goes
 
 - Behavior for a concept lives on that concept. Callers stay thin.
-- `Window` is the only type that includes GLFW. Translation units under `Tension/src/Platform/Vulkan` are the only files that include NVRHI or glslang.
+- `GLFWWindow.cpp`, `VulkanContext.cpp`, and `ImGuiLayer.cpp` are the only engine files that include GLFW. `VulkanContext.cpp` is the only file that calls Vulkan directly; everything else draws through NVRHI.
+- Rendering code (`SceneRenderer`, `EnvironmentBaker`, `ImGuiRenderer`) uses NVRHI. Shaders live in `Tension/shaders` as GLSL and are compiled to SPIR-V at build time; add a new shader to `tension_add_shaders` and `TN_EMBEDDED_SHADERS`.
 - `ScriptHost` is the only translation unit that includes Lua. Game bindings do not go in `ScriptHost`.
 - `PhysicsWorld.cpp` is the only translation unit that includes ReactPhysics3D.
 - `Miniaudio.cpp` compiles the miniaudio implementation. `AudioDevice` is the engine-facing type.
@@ -28,7 +29,7 @@ These are defects, not style nits:
 - A test that cannot fail, or a GPU test that skips and is still described as passing.
 - Disabling `-Werror` on `Tension`, `TensionEditor`, `TensionRuntime`, or `TensionTests`.
 - Including glm, GLFW, NVRHI, Lua, or miniaudio from a new file when the owning header already wraps that library.
-- Creating a window or a Vulkan device from a unit test, a static initializer, or `Application` when `Headless` is true.
+- Creating a window from a unit test, a static initializer, or `Application` when `Headless` is true. GPU tests create an offscreen `GraphicsContext` only.
 
 ## Review before commit
 

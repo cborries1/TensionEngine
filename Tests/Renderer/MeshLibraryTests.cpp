@@ -61,23 +61,18 @@ TEST_CASE("Mesh library imports a glTF and replaces material factors")
 	const Tension::Mesh* again = library.Load(path, error);
 	CHECK(again == mesh);
 
-	Tension::MaterialComponent material;
-	material.Name = "Authored";
-	material.BaseColorFactor = {0.9f, 0.1f, 0.2f, 1.0f};
-	material.MetallicFactor = 0.0f;
-	material.RoughnessFactor = 1.4f;
-	material.EmissiveFactor = {0.3f, 0.0f, 0.0f};
-	const Tension::Mesh* overridden = library.LoadWithMaterial(path, material, error);
-	REQUIRE(overridden != nullptr);
-	CHECK(overridden != mesh);
-	REQUIRE(overridden->Materials.size() == 1);
-	CHECK(overridden->Materials[0].Name == "Authored");
-	CHECK(overridden->Materials[0].BaseColorFactor.y == doctest::Approx(0.1f));
-	CHECK(overridden->Materials[0].MetallicFactor == doctest::Approx(0.0f));
-	CHECK(overridden->Materials[0].RoughnessFactor == doctest::Approx(1.0f));
-	CHECK(overridden->Materials[0].EmissiveFactor.x == doctest::Approx(0.3f));
-	CHECK(overridden->Primitives[0].Vertices.size() == mesh->Primitives[0].Vertices.size());
+	CHECK(mesh->Revision != 0);
 	CHECK(mesh->Materials[0].Name == "Paint");
+
+	// A shape is generated once per size and keeps its revision.
+	Tension::PrimitiveComponent cube;
+	const Tension::Mesh* shape = library.Shape(cube);
+	REQUIRE(shape != nullptr);
+	CHECK(library.Shape(cube) == shape);
+	CHECK(shape->Revision != 0);
+	CHECK(shape->Revision != mesh->Revision);
+	cube.Size = {2.0f, 1.0f, 1.0f};
+	CHECK(library.Shape(cube) != shape);
 
 	const Tension::Mesh* missing = library.Load(directory / "missing.gltf", error);
 	CHECK(missing == nullptr);

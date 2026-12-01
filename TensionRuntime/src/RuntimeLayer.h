@@ -5,19 +5,21 @@
 #include "Tension/Core/Layer.h"
 #include "Tension/Renderer/EnvironmentLibrary.h"
 #include "Tension/Renderer/MeshLibrary.h"
+#include "Tension/Renderer/TextureLibrary.h"
 #include "Tension/Scene/Scene.h"
 
-#include <cstdint>
 #include <filesystem>
 #include <memory>
 #include <string>
-#include <vector>
 
 namespace Tension
 {
 
-	// Plays a scene. There is no editor command surface and no gizmo.
-	// An empty path leaves the scene empty so a host with no game still exits.
+	class SceneRenderer;
+
+	// Plays a scene: scripts, physics, rendering, in-game text, and sound. There is no editor.
+	// A script can load another scene with Tension.LoadScene and end the game with Tension.Quit.
+	// F11 or Alt+Enter toggles fullscreen. An empty path leaves the scene empty.
 	class RuntimeLayer : public Layer
 	{
 	public:
@@ -25,6 +27,7 @@ namespace Tension
 		~RuntimeLayer() override;
 
 		void OnUpdate(Timestep timestep) override;
+		void OnImGuiRender() override;
 
 		const Scene& GetScene() const
 		{
@@ -36,30 +39,25 @@ namespace Tension
 		}
 
 	private:
-		void Present();
-		void EnsureDevice();
-		static void AcquireJob(void* data);
-		static void SubmitJob(void* data);
+		bool LoadScene(const std::filesystem::path& path);
+		void StartSounds();
+		void PlayRequestedSounds();
 
 		Scene m_Scene;
 		MeshLibrary m_Meshes;
+		TextureLibrary m_Textures;
 		EnvironmentLibrary m_Environments;
 		SoundLibrary m_Sounds;
 		AudioDevice m_Audio;
-		bool m_SoundStarted = false;
+		std::unique_ptr<SceneRenderer> m_Renderer;
 		std::filesystem::path m_ScenePath;
+		std::filesystem::path m_AssetRoot;
 		std::string m_LastError;
-		std::string m_DeviceStatus = "Vulkan device has not been queried";
-		std::unique_ptr<class GraphicsDevice> m_Device;
-		std::unique_ptr<class Renderer> m_Renderer;
-		std::vector<std::uint8_t> m_Presented;
-		std::uint32_t m_PresentedWidth = 0;
-		std::uint32_t m_PresentedHeight = 0;
-		bool m_PresentedValid = false;
+		std::string m_LoggedRenderError;
 		bool m_Started = false;
 		bool m_Loaded = false;
-		bool m_AcquireAttempted = false;
-		bool m_DeviceAbandoned = false;
+		bool m_SoundsStarted = false;
+		bool m_RendererFailed = false;
 	};
 
 } // namespace Tension

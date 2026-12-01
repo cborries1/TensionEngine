@@ -38,11 +38,11 @@ TEST_CASE("Editor creates a cube that saves and renders")
 	CHECK(session.GetScene().HasComponent<Tension::BoxColliderComponent>(cube));
 
 	std::string error;
-	const Tension::RenderWorld world = session.BuildRenderWorld(error);
+	const Tension::RenderScene world = session.BuildRenderScene(error);
 	CHECK(error.empty());
-	REQUIRE(world.Instances.size() == 1);
-	REQUIRE(world.Instances[0].Geometry != nullptr);
-	CHECK(world.Instances[0].Geometry->Primitives[0].Indices.size() == 36);
+	REQUIRE(world.Items.size() == 1);
+	REQUIRE(world.Items[0].Geometry != nullptr);
+	CHECK(world.Items[0].Geometry->Primitives[0].Indices.size() == 36);
 
 	const std::filesystem::path path = std::filesystem::temp_directory_path() / "tension-primitive" / "shapes.tscene";
 	std::filesystem::create_directories(path.parent_path());

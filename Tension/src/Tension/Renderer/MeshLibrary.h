@@ -11,19 +11,16 @@
 namespace Tension
 {
 
-	// Caches glTF and GLB imports. A material argument copies the mesh and replaces the
-	// metallic-roughness factors, leaving textures and alpha mode on the imported materials.
-	// Pointers stay valid until the library is destroyed. A changed file is imported again.
+	// Caches glTF and GLB imports and generated shapes.
+	// Pointers stay valid until the library is destroyed. A changed file is imported again into the
+	// same Mesh object with a new Revision.
 	class MeshLibrary
 	{
 	public:
 		const Mesh* Load(const std::filesystem::path& path, std::string& error);
-		const Mesh* LoadWithMaterial(const std::filesystem::path& path, const MaterialComponent& material,
-									 std::string& error);
 
-		// Caches a generated primitive. A material replaces the metallic-roughness factors.
-		// The pointer stays valid until the library is destroyed.
-		const Mesh* Shape(const PrimitiveComponent& primitive, const MaterialComponent* material);
+		// Caches a generated primitive. The pointer stays valid until the library is destroyed.
+		const Mesh* Shape(const PrimitiveComponent& primitive);
 
 	private:
 		struct CachedMesh

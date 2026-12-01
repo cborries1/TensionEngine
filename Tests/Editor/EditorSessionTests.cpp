@@ -6,9 +6,9 @@
 #include "EditorSession.h"
 
 #include "Tension/Core/Application.h"
-#include "Tension/Platform/GraphicsDevice.h"
+#include "Tension/Core/GameConfig.h"
 #include "Tension/Renderer/MeshLibrary.h"
-#include "Tension/Renderer/Renderer.h"
+#include "Tension/Renderer/RenderScene.h"
 #include "Tension/Scene/SceneDocument.h"
 #include "TensionTestPaths.h"
 
@@ -124,33 +124,19 @@ TEST_CASE("Editor session authors a scene, plays it, and restores it")
 	CHECK(session.GetScene().TryGetComponent<Tension::MeshComponent>(drop)->AssetPath == "triangle.gltf");
 
 	std::string worldError;
-	Tension::RenderWorld world = session.BuildRenderWorld(worldError);
+	const Tension::RenderScene world = session.BuildRenderScene(worldError);
 	CHECK(worldError.empty());
-	REQUIRE(world.Instances.size() == 1);
-	CHECK(world.Instances[0].Geometry != nullptr);
-	CHECK(world.Instances[0].Geometry->Materials[0].Name == "Authored");
-	CHECK(world.Instances[0].Geometry->Materials[0].BaseColorFactor.x == doctest::Approx(0.9f));
-	CHECK(world.Instances[0].Transform[3].y == doctest::Approx(5.0f));
+	REQUIRE(world.Items.size() == 1);
+	CHECK(world.Items[0].Geometry != nullptr);
+	CHECK(world.Items[0].HasOverride);
+	CHECK(world.Items[0].Override.BaseColor.x == doctest::Approx(0.9f));
+	CHECK(world.Items[0].Override.Roughness == doctest::Approx(0.4f));
+	CHECK(world.Items[0].Transform[3].y == doctest::Approx(5.0f));
+	CHECK(world.Items[0].Selected);
+	CHECK(world.ShowGrid);
 
-	const std::unique_ptr<Tension::GraphicsDevice> device =
-		Tension::GraphicsDevice::Create(Tension::GraphicsApi::Vulkan);
-	REQUIRE(device != nullptr);
-	CHECK_FALSE(device->IsAcquired());
-	Tension::Renderer renderer(*device);
-	const Tension::RenderSubmission submission = renderer.Draw(world);
-	CHECK(submission.Gpu == Tension::GpuSubmitStatus::NotAcquired);
-	CHECK(submission.Error.empty());
-	REQUIRE(submission.Frame.has_value());
-	CHECK(submission.Frame->PrimitiveCount == 1);
-
-	const Tension::GizmoRay start{Tension::Vector3(0.4f, 6.0f, 0.0f), Tension::Vector3(0.0f, -1.0f, 0.0f)};
-	const Tension::GizmoRay current{Tension::Vector3(3.4f, 6.0f, 0.0f), Tension::Vector3(0.0f, -1.0f, 0.0f)};
-	const std::optional<Tension::GizmoHit> hit = session.PickTranslate(start);
-	REQUIRE(hit.has_value());
-	CHECK(hit->Axis == Tension::GizmoAxis::X);
-	CHECK(session.TranslateSelection(start, current));
-	CHECK(session.GetScene().GetTranslation(drop).x == doctest::Approx(3.0f).epsilon(1.0e-4));
-	CHECK(session.GetScene().GetTranslation(drop).y == doctest::Approx(5.0f).epsilon(1.0e-4));
+	CHECK(session.SetTranslation({3.0f, 5.0f, 0.0f}));
+	CHECK(session.GetScene().GetTranslation(drop).x == doctest::Approx(3.0f));
 
 	const std::filesystem::path scenePath = directory / "authored.tscene";
 	CHECK(session.Save(scenePath));
@@ -187,29 +173,36 @@ TEST_CASE("Editor session authors a scene, plays it, and restores it")
 																   std::filesystem::perms::owner_exec);
 
 	const std::filesystem::path exported = directory / "export";
-	CHECK(session.ExportRuntime(exported, directory / "TensionRuntime"));
-	CHECK(std::filesystem::is_regular_file(exported / "TensionRuntime"));
-	CHECK(std::filesystem::is_regular_file(exported / "game.tscene"));
-	CHECK(std::filesystem::is_regular_file(exported / "assets" / "triangle.gltf"));
-	CHECK(std::filesystem::is_regular_file(exported / "assets" / "triangle.bin"));
+	Tension::GameConfig config;
+	config.Title = "Drop Game";
+	CHECK(session.ExportRuntime(exported, directory / "TensionRuntime", config));
+	CHECK(std::filesystem::is_regular_file(exported / "Drop Game"));
+	CHECK(std::filesystem::is_regular_file(exported / "game.cfg"));
+	CHECK(std::filesystem::is_regular_file(exported / "data" / "authored.tscene"));
+	CHECK(std::filesystem::is_regular_file(exported / "data" / "triangle.gltf"));
+	CHECK(std::filesystem::is_regular_file(exported / "data" / "triangle.bin"));
+	CHECK(std::filesystem::is_regular_file(exported / "data" / "move.lua"));
+	// The export folder sits inside the project and is not copied into itself.
+	CHECK_FALSE(std::filesystem::exists(exported / "data" / "export"));
 
 	Tension::MeshLibrary library;
 	std::string importError;
-	CHECK(library.Load(exported / "assets" / "triangle.gltf", importError) != nullptr);
+	CHECK(library.Load(exported / "data" / "triangle.gltf", importError) != nullptr);
 
 	Tension::Scene played;
-	const Tension::SceneDocumentResult game = Tension::SceneDocument::Load(played, exported / "game.tscene");
+	const Tension::SceneDocumentResult game =
+		Tension::SceneDocument::Load(played, exported / "data" / "authored.tscene");
 	REQUIRE(game.Ok);
 	const Tension::Entity exportedDrop = played.FindEntity("Drop");
 	REQUIRE(exportedDrop);
-	CHECK(played.TryGetComponent<Tension::MeshComponent>(exportedDrop)->AssetPath == "assets/triangle.gltf");
+	CHECK(played.TryGetComponent<Tension::MeshComponent>(exportedDrop)->AssetPath == "triangle.gltf");
 	played.OnUpdate(Tension::Timestep(Tension::Scene::PhysicsStepSeconds));
 	played.OnUpdate(Tension::Timestep(Tension::Scene::PhysicsStepSeconds));
 	CHECK(played.GetTranslation(exportedDrop).y < 5.0f);
 	CHECK(played.GetTranslation(exportedDrop).x > 3.0f);
 }
 
-TEST_CASE("Editor commands drive selection, queries, and the translate gizmo")
+TEST_CASE("Editor commands drive selection, queries, and play")
 {
 	Tension::Editor::EditorSession session;
 	const char* commands = R"(
@@ -221,9 +214,9 @@ TEST_CASE("Editor commands drive selection, queries, and the translate gizmo")
 		select First
 		get-tag
 		select "Second Crate"
-		pick-gizmo 0.4 2 0 0 -1 0
-		translate 0.4 2 0 0 -1 0 3.4 2 0 0 -1 0
+		set-position 3 1 0
 		get-position
+		list
 		play
 		set-position 4 4 4
 	)";
@@ -233,19 +226,122 @@ TEST_CASE("Editor commands drive selection, queries, and the translate gizmo")
 	CHECK(result.Error == "The editor is in play");
 	bool sawTag = false;
 	bool sawMove = false;
+	bool sawList = false;
 	for (const std::string& line : result.Output)
 	{
 		if (line == "ok \"First\"")
 			sawTag = true;
 		if (line == "ok 3 1 0")
 			sawMove = true;
+		if (line == "ok \"First\" \"Second Crate\"")
+			sawList = true;
 	}
 	CHECK(sawTag);
 	CHECK(sawMove);
+	CHECK(sawList);
 	CHECK(session.IsPlaying());
-	CHECK(session.GetScene().GetTranslation(session.GetScene().FindEntity("Second Crate")).x ==
-		  doctest::Approx(3.0f).epsilon(1.0e-3));
 	CHECK(session.StopPlay());
+}
+
+TEST_CASE("Editor commands author lights, materials, settings, and the camera")
+{
+	const std::filesystem::path directory = std::filesystem::temp_directory_path() / "tension-command-authoring";
+	std::filesystem::remove_all(directory);
+	std::filesystem::create_directories(directory);
+	{
+		std::ofstream script(directory / "spin.lua", std::ios::binary);
+		script << "function OnUpdate(dt) end\n";
+	}
+
+	Tension::Editor::EditorSession session;
+	session.SetAssetRoot(directory);
+	const char* commands = R"(
+		create-point-light
+		set-point-light 1 0.5 0 25 9
+		create-spot-light
+		set-spot-light 0 0 1 50 12 15 30
+		create-light
+		set-light 1 1 0.9 4 0
+		create-camera
+		set-camera 75 0.2 300 1
+		create-shape cube
+		set-unlit 1
+		set-script-file spin.lua
+		remove-component Material
+		create-shape sphere
+		set-material Shiny 1 1 1 1 1 0.1
+		setting tonemap agx
+		setting background 0.1 0.2 0.3
+		setting shadows 0
+		viewport-size 320 240
+		look-from 0 0 10 0 0 0
+		frame
+		reload-scripts
+		dump
+	)";
+	const Tension::Editor::CommandResult result = Tension::Editor::ExecuteCommands(session, commands, directory);
+	INFO(result.Error);
+	REQUIRE(result.Ok);
+	CHECK(result.Output.back().find("point-light 1 0.5 0 25 9") != std::string::npos);
+	CHECK(result.Output.back().find("script-name \"spin.lua\"") != std::string::npos);
+
+	const Tension::Scene& scene = session.GetScene();
+	const Tension::PointLightComponent* point =
+		scene.TryGetComponent<Tension::PointLightComponent>(scene.FindEntity("Point Light"));
+	REQUIRE(point != nullptr);
+	CHECK(point->Range == doctest::Approx(9.0f));
+	const Tension::SpotLightComponent* spot =
+		scene.TryGetComponent<Tension::SpotLightComponent>(scene.FindEntity("Spot Light"));
+	REQUIRE(spot != nullptr);
+	CHECK(spot->InnerAngle == doctest::Approx(glm::radians(15.0f)));
+	CHECK(spot->OuterAngle == doctest::Approx(glm::radians(30.0f)));
+	CHECK_FALSE(scene.TryGetComponent<Tension::DirectionalLightComponent>(scene.FindEntity("Light"))->CastShadows);
+	CHECK(scene.TryGetComponent<Tension::CameraComponent>(scene.FindEntity("Camera"))->FieldOfView ==
+		  doctest::Approx(glm::radians(75.0f)));
+	const Tension::Entity cube = scene.FindEntity("Cube");
+	CHECK_FALSE(scene.HasComponent<Tension::MaterialComponent>(cube));
+	CHECK(scene.TryGetComponent<Tension::ScriptComponent>(cube)->Name == "spin.lua");
+	CHECK(scene.GetSettings().Tonemap == Tension::ToneMapping::AgX);
+	CHECK(scene.GetSettings().BackgroundColor.z == doctest::Approx(0.3f));
+	CHECK_FALSE(scene.GetSettings().Shadows);
+	CHECK(session.GetViewport().GetWidth() == 320);
+
+	// Editing the script file and reloading puts the new source in the scene.
+	{
+		std::ofstream script(directory / "spin.lua", std::ios::binary);
+		script << "function OnUpdate(dt) Tension.Log('changed') end\n";
+	}
+	const Tension::Editor::CommandResult reload =
+		Tension::Editor::ExecuteCommands(session, "reload-scripts\n", directory);
+	REQUIRE(reload.Ok);
+	CHECK(reload.Output.back() == "ok 1");
+	CHECK(scene.TryGetComponent<Tension::ScriptComponent>(cube)->Source.find("changed") != std::string::npos);
+
+	// Errors name the command.
+	CHECK_FALSE(Tension::Editor::ExecuteCommands(session, "setting nonsense 1\n", directory).Ok);
+	CHECK_FALSE(Tension::Editor::ExecuteCommands(session, "remove-component Wheels\n", directory).Ok);
+	CHECK_FALSE(Tension::Editor::ExecuteCommands(session, "set-point-light 1 1 1 -5 2\n", directory).Ok);
+	const Tension::Editor::CommandResult shot =
+		Tension::Editor::ExecuteCommands(session, "screenshot out.png\n", directory);
+	CHECK_FALSE(shot.Ok);
+	CHECK(shot.Error.find("GPU") != std::string::npos);
+}
+
+TEST_CASE("Pick command selects the entity under a viewport pixel")
+{
+	Tension::Editor::EditorSession session;
+	const char* commands = R"(
+		create-shape cube
+		viewport-size 200 200
+		look-from 0 0 5 0 0 0
+		pick 100 100
+		pick 2 2
+	)";
+	const Tension::Editor::CommandResult result = Tension::Editor::ExecuteCommands(session, commands, {});
+	INFO(result.Error);
+	REQUIRE(result.Ok);
+	CHECK(result.Output[3] == "ok Cube");
+	CHECK(result.Output[4] == "ok none");
 }
 
 TEST_CASE("Editor layer runs a command file without a window")
@@ -370,7 +466,7 @@ TEST_CASE("Placing a mesh or script is one undo step")
 	REQUIRE(scriptEntity);
 	const Tension::ScriptComponent* script = session.GetScene().TryGetComponent<Tension::ScriptComponent>(scriptEntity);
 	REQUIRE(script != nullptr);
-	CHECK(script->Name == "move");
+	CHECK(script->Name == "move.lua");
 	CHECK(script->Source.find("OnUpdate") != std::string::npos);
 	CHECK(session.Undo());
 	CHECK_FALSE(session.GetScene().FindEntity("move"));
@@ -412,43 +508,31 @@ TEST_CASE("Editor rotation and scale keep children and undo together")
 		  doctest::Approx(2.0f).epsilon(1.0e-3));
 }
 
-TEST_CASE("Viewport selection hits the shape, not the placeholder")
+TEST_CASE("Viewport picking selects the shape under the pointer")
 {
 	Tension::Editor::EditorSession session;
 	const Tension::Entity floor = session.CreateShape(Tension::PrimitiveShape::Plane);
 	const Tension::Entity box = session.CreateShape(Tension::PrimitiveShape::Cube);
 	REQUIRE(floor);
 	REQUIRE(box);
+	CHECK(session.SetTranslation({0.0f, 0.5f, 0.0f}));
 	session.SetViewportSize(320, 240);
 	session.GetViewport().ClearSelection();
 
 	float x = 0.0f;
 	float y = 0.0f;
-	REQUIRE(session.GetViewport().GetCamera().WorldToScreen(Tension::Vector3(0.4f, 0.4f, 0.5f), 320.0f, 240.0f, x, y));
-	Tension::Editor::ViewportPointer press;
-	press.X = x;
-	press.Y = y;
-	press.LeftDown = true;
-	press.LeftPressed = true;
-	const Tension::Editor::ViewportAction picked = session.ApplyViewportPointer(press);
-	CHECK(picked.SelectionChanged);
+	REQUIRE(session.GetViewport().GetCamera().WorldToScreen(Tension::Vector3(0.0f, 0.5f, 0.0f), 320.0f, 240.0f, x, y));
+	CHECK(session.PickAt(x, y));
 	CHECK(session.GetSelection() == box);
 
-	session.ApplyViewportPointer({});
-	const float length = session.GetViewport().GizmoLength(session.GetScene());
-	const Tension::Vector3 axisPoint(0.0f, length * 0.75f, 0.0f);
-	const Tension::Vector3 draggedPoint(0.0f, length * 0.75f + 2.0f, 0.0f);
-	REQUIRE(session.GetViewport().GetCamera().WorldToScreen(axisPoint, 320.0f, 240.0f, x, y));
-	press.X = x;
-	press.Y = y;
-	session.ApplyViewportPointer(press);
-	Tension::Editor::ViewportPointer drag = press;
-	drag.LeftPressed = false;
-	REQUIRE(session.GetViewport().GetCamera().WorldToScreen(draggedPoint, 320.0f, 240.0f, x, y));
-	drag.X = x;
-	drag.Y = y;
-	CHECK(session.ApplyViewportPointer(drag).TransformChanged);
-	CHECK(session.GetScene().GetTranslation(box).y == doctest::Approx(2.0f).epsilon(0.15));
+	// The floor plane is picked where the box is not.
+	REQUIRE(session.GetViewport().GetCamera().WorldToScreen(Tension::Vector3(1.5f, 0.0f, 1.5f), 320.0f, 240.0f, x, y));
+	CHECK(session.PickAt(x, y));
+	CHECK(session.GetSelection() == floor);
+
+	// The sky picks nothing and clears the selection.
+	CHECK_FALSE(session.PickAt(160.0f, 1.0f));
+	CHECK_FALSE(session.GetSelection().IsValid());
 }
 
 TEST_CASE("Shape size keeps the matching collider")
@@ -588,12 +672,12 @@ TEST_CASE("Material, mesh, and script edits undo as one step")
 	CHECK(assigned.Ok);
 	script = session.GetScene().TryGetComponent<Tension::ScriptComponent>(session.GetScene().FindEntity("Prop"));
 	REQUIRE(script != nullptr);
-	CHECK(script->Name == "move");
+	CHECK(script->Name == "move.lua");
 	CHECK(session.Undo());
 	CHECK_FALSE(session.GetScene().HasComponent<Tension::ScriptComponent>(session.GetScene().FindEntity("Prop")));
 }
 
-TEST_CASE("Rotate and scale gizmos undo the shape and its child")
+TEST_CASE("Rotating and scaling a parent carries its child and undoes as one step")
 {
 	Tension::Editor::EditorSession session;
 	const Tension::Entity box = session.CreateShape(Tension::PrimitiveShape::Cube);
@@ -603,56 +687,27 @@ TEST_CASE("Rotate and scale gizmos undo the shape and its child")
 	CHECK(session.SetTranslation({2.0f, 0.0f, 0.0f}));
 	CHECK(session.Select(box));
 	CHECK(session.SetParent(child, box));
-	session.SetViewportSize(320, 240);
 
-	const float length = session.GetViewport().GizmoLength(session.GetScene());
-	float x = 0.0f;
-	float y = 0.0f;
-	session.GetViewport().SetTool(Tension::Editor::ViewportTool::Rotate);
-	REQUIRE(
-		session.GetViewport().GetCamera().WorldToScreen(Tension::Vector3(length, 0.0f, 0.0f), 320.0f, 240.0f, x, y));
-	Tension::Editor::ViewportPointer press;
-	press.X = x;
-	press.Y = y;
-	press.LeftDown = true;
-	press.LeftPressed = true;
-	session.ApplyViewportPointer(press);
-	REQUIRE(
-		session.GetViewport().GetCamera().WorldToScreen(Tension::Vector3(0.0f, 0.0f, length), 320.0f, 240.0f, x, y));
-	Tension::Editor::ViewportPointer drag = press;
-	drag.LeftPressed = false;
-	drag.X = x;
-	drag.Y = y;
-	CHECK(session.ApplyViewportPointer(drag).TransformChanged);
-	session.ApplyViewportPointer({});
+	// A gizmo drag arrives as many small edits. Coalescing makes them one undo step.
+	session.BeginCoalesce();
+	CHECK(session.SetRotationEuler(Tension::Vector3(0.0f, glm::radians(45.0f), 0.0f)));
+	CHECK(session.SetRotationEuler(Tension::Vector3(0.0f, glm::radians(90.0f), 0.0f)));
+	session.EndCoalesce();
 	const Tension::Vector3 rotated = session.GetScene().GetTranslation(child);
-	CHECK(glm::length(rotated - Tension::Vector3(2.0f, 0.0f, 0.0f)) > 0.5f);
+	CHECK(rotated.z == doctest::Approx(-2.0f).epsilon(0.01));
 	CHECK(session.Undo());
 	CHECK(session.GetScene().GetTranslation(session.GetScene().FindEntity("Child")).x ==
-		  doctest::Approx(2.0f).epsilon(0.05));
+		  doctest::Approx(2.0f).epsilon(0.01));
 	CHECK(session.Redo());
-	CHECK(glm::length(session.GetScene().GetTranslation(session.GetScene().FindEntity("Child")) - rotated) < 0.05f);
+	CHECK(glm::length(session.GetScene().GetTranslation(session.GetScene().FindEntity("Child")) - rotated) < 0.01f);
 
 	CHECK(session.Undo());
 	CHECK(session.Select(session.GetScene().FindEntity("Cube")));
-	session.GetViewport().SetTool(Tension::Editor::ViewportTool::Scale);
-	const Tension::Vector3 axisPoint(length * 0.75f, 0.0f, 0.0f);
-	const Tension::Vector3 draggedPoint(length * 0.75f + 2.0f, 0.0f, 0.0f);
-	REQUIRE(session.GetViewport().GetCamera().WorldToScreen(axisPoint, 320.0f, 240.0f, x, y));
-	press.X = x;
-	press.Y = y;
-	session.ApplyViewportPointer(press);
-	REQUIRE(session.GetViewport().GetCamera().WorldToScreen(draggedPoint, 320.0f, 240.0f, x, y));
-	drag.X = x;
-	drag.Y = y;
-	CHECK(session.ApplyViewportPointer(drag).TransformChanged);
-	session.ApplyViewportPointer({});
-	CHECK(session.GetScene().GetScale(session.GetScene().FindEntity("Cube")).x > 1.5f);
-	CHECK(session.GetScene().GetTranslation(session.GetScene().FindEntity("Child")).x > 2.5f);
+	CHECK(session.SetScale(Tension::Vector3(2.0f, 1.0f, 1.0f)));
+	CHECK(session.GetScene().GetTranslation(session.GetScene().FindEntity("Child")).x == doctest::Approx(4.0f));
 	CHECK(session.Undo());
-	CHECK(session.GetScene().GetScale(session.GetScene().FindEntity("Cube")).x == doctest::Approx(1.0f).epsilon(0.05));
-	CHECK(session.GetScene().GetTranslation(session.GetScene().FindEntity("Child")).x ==
-		  doctest::Approx(2.0f).epsilon(0.05));
+	CHECK(session.GetScene().GetScale(session.GetScene().FindEntity("Cube")).x == doctest::Approx(1.0f));
+	CHECK(session.GetScene().GetTranslation(session.GetScene().FindEntity("Child")).x == doctest::Approx(2.0f));
 }
 
 TEST_CASE("Play shows the scene camera and the authored light")
@@ -662,34 +717,38 @@ TEST_CASE("Play shows the scene camera and the authored light")
 	REQUIRE(cameraEntity);
 	CHECK(session.SetTranslation({4.0f, 1.0f, 0.0f}));
 	std::string error;
-	const Tension::RenderWorld editing = session.BuildRenderWorld(error);
+	const Tension::RenderScene editing = session.BuildRenderScene(error);
 	CHECK(error.empty());
-	CHECK(editing.SceneCamera.Position().x == doctest::Approx(0.0f).epsilon(0.05));
-	CHECK(editing.Sun.Direction.y == doctest::Approx(-1.0f));
+	CHECK(editing.Camera.Position.x != doctest::Approx(4.0f));
+	CHECK_FALSE(editing.HasSun);
 
 	CHECK(session.EnterPlay());
-	const Tension::RenderWorld playing = session.BuildRenderWorld(error);
-	CHECK(playing.SceneCamera.Position().x == doctest::Approx(4.0f));
-	CHECK(playing.SceneCamera.Position().y == doctest::Approx(1.0f));
+	const Tension::RenderScene playing = session.BuildRenderScene(error);
+	CHECK(playing.Camera.Position.x == doctest::Approx(4.0f));
+	CHECK(playing.Camera.Position.y == doctest::Approx(1.0f));
+	CHECK_FALSE(playing.ShowGrid);
 	CHECK(session.StopPlay());
-	const Tension::RenderWorld stopped = session.BuildRenderWorld(error);
-	CHECK(stopped.SceneCamera.Position().x == doctest::Approx(0.0f).epsilon(0.05));
+	const Tension::RenderScene stopped = session.BuildRenderScene(error);
+	CHECK(stopped.Camera.Position.x != doctest::Approx(4.0f));
 
 	CHECK(session.Select(session.GetScene().FindEntity("Camera")));
 	const Tension::Entity light = session.CreateLight();
 	REQUIRE(light);
 	Tension::DirectionalLightComponent dim;
 	dim.Color = {0.1f, 0.2f, 0.3f};
-	dim.Intensity = 3.0f;
+	dim.Intensity = 2.0f;
+	dim.CastShadows = false;
 	CHECK(session.SetLight(dim));
-	const Tension::RenderWorld lit = session.BuildRenderWorld(error);
+	const Tension::RenderScene lit = session.BuildRenderScene(error);
+	CHECK(lit.HasSun);
 	CHECK(lit.Sun.Color.z == doctest::Approx(0.3f));
-	CHECK(lit.Sun.Intensity == doctest::Approx(3.0f));
+	CHECK(lit.Sun.Intensity == doctest::Approx(2.0f));
+	CHECK_FALSE(lit.Sun.CastShadows);
 	CHECK(glm::length(lit.Sun.Direction - glm::normalize(Tension::Vector3(-0.3f, -1.0f, -0.2f))) < 0.05f);
 	CHECK(session.Undo());
-	const Tension::RenderWorld restored = session.BuildRenderWorld(error);
-	CHECK(glm::length(restored.Sun.Direction - glm::normalize(Tension::Vector3(-0.3f, -1.0f, -0.2f))) < 0.05f);
-	CHECK(restored.Sun.Intensity == doctest::Approx(1.0f));
+	const Tension::RenderScene restored = session.BuildRenderScene(error);
+	CHECK(restored.Sun.Intensity == doctest::Approx(Tension::DirectionalLightComponent{}.Intensity));
+	CHECK(restored.Sun.CastShadows);
 }
 
 TEST_CASE("Importing a glTF copies the mesh and its buffer")
@@ -715,12 +774,12 @@ TEST_CASE("Importing a glTF copies the mesh and its buffer")
 	CHECK(mesh->AssetPath == "triangle.gltf");
 
 	std::string error;
-	const Tension::RenderWorld world = session.BuildRenderWorld(error);
+	const Tension::RenderScene world = session.BuildRenderScene(error);
 	CHECK(error.empty());
-	CHECK(world.Instances.size() == 1);
+	CHECK(world.Items.size() == 1);
 }
 
-TEST_CASE("Editor viewport frame carries image-based light, soft shadows, SSAO, and tonemapping")
+TEST_CASE("Scene settings reach the render scene, save, and undo")
 {
 	const std::filesystem::path directory = std::filesystem::temp_directory_path() / "tension-editor-lighting";
 	std::filesystem::remove_all(directory);
@@ -730,82 +789,86 @@ TEST_CASE("Editor viewport frame carries image-based light, soft shadows, SSAO, 
 	Tension::Editor::EditorSession session;
 	session.SetAssetRoot(directory);
 	std::string error;
-	const Tension::RenderWorld neutral = session.BuildRenderWorld(error);
+	const Tension::RenderScene procedural = session.BuildRenderScene(error);
 	CHECK(error.empty());
-	CHECK(neutral.Environment == nullptr);
-	CHECK(neutral.Shadows.TapCount > 1);
-	CHECK(neutral.Shadows.LightSize > 0.0f);
-	CHECK(neutral.Shadows.MaxSoftnessTexels > 1.0f);
-	CHECK(neutral.AmbientOcclusion.SampleCount > 1);
-	CHECK(neutral.AmbientOcclusion.Radius > 0.0f);
-	CHECK(neutral.Hdr.Operator == Tension::TonemapOperator::Aces);
-	CHECK(neutral.Hdr.Exposure == doctest::Approx(1.0f));
+	CHECK(procedural.Environment.Hdri == nullptr);
+	CHECK(procedural.Post.Tonemap == Tension::Tonemapper::Aces);
+	CHECK(procedural.Post.Exposure == doctest::Approx(1.0f));
+	CHECK(procedural.Post.AmbientOcclusion);
+	CHECK(procedural.Post.Bloom);
 
 	CHECK(session.SetEnvironment("studio.hdr"));
 	CHECK(session.SetExposure(2.5f));
+	Tension::SceneSettings settings = session.GetScene().GetSettings();
+	settings.Tonemap = Tension::ToneMapping::AgX;
+	settings.Bloom = false;
+	settings.ShadowDistance = 30.0f;
+	CHECK(session.SetSettings(settings));
 	REQUIRE(session.CreateShape(Tension::PrimitiveShape::Cube));
-	const Tension::RenderWorld lit = session.BuildRenderWorld(error);
+	const Tension::RenderScene lit = session.BuildRenderScene(error);
 	CHECK(error.empty());
-	REQUIRE(lit.Environment != nullptr);
-	CHECK(lit.Environment->IsValid());
-	const Tension::Vector3 irradiance = lit.Environment->SampleIrradiance(Tension::Vector3(0.2f, 0.9f, -0.3f));
-	CHECK(irradiance.x == doctest::Approx(0.2f).epsilon(0.05));
-	CHECK(irradiance.y == doctest::Approx(0.8f).epsilon(0.05));
-	CHECK(irradiance.z == doctest::Approx(0.4f).epsilon(0.05));
-	CHECK(lit.Hdr.Exposure == doctest::Approx(2.5f));
-	CHECK(lit.Environment->Specular().size() > 1);
+	REQUIRE(lit.Environment.Hdri != nullptr);
+	CHECK(lit.Environment.Hdri->Pixels.Width() > 0);
+	CHECK(lit.Environment.Hdri->Pixels.LoadRgb32(0, 0).y == doctest::Approx(0.8f).epsilon(0.02));
+	CHECK(lit.Post.Exposure == doctest::Approx(2.5f));
+	CHECK(lit.Post.Tonemap == Tension::Tonemapper::AgX);
+	CHECK_FALSE(lit.Post.Bloom);
+	CHECK(lit.Shadows.MaxDistance == doctest::Approx(30.0f));
 
-	const Tension::RenderWorld again = session.BuildRenderWorld(error);
-	CHECK(again.Environment == lit.Environment);
-
-	const std::unique_ptr<Tension::GraphicsDevice> device =
-		Tension::GraphicsDevice::Create(Tension::GraphicsApi::Vulkan);
-	REQUIRE(device != nullptr);
-	CHECK_FALSE(device->IsAcquired());
-	Tension::Renderer renderer(*device);
-	const Tension::RenderSubmission submission = renderer.Draw(lit);
-	CHECK(submission.Gpu == Tension::GpuSubmitStatus::NotAcquired);
-	REQUIRE(submission.Frame.has_value());
-	CHECK(submission.Frame->UsingNeutralEnvironment == false);
-	CHECK(submission.Frame->Environment == lit.Environment);
-	CHECK(submission.Frame->Shadows.LightSize == doctest::Approx(lit.Shadows.LightSize));
-	CHECK(submission.Frame->ShadowPcfOffsets.size() == static_cast<std::size_t>(lit.Shadows.TapCount));
-	CHECK(submission.Frame->AmbientOcclusion.Radius == doctest::Approx(lit.AmbientOcclusion.Radius));
-	CHECK(submission.Frame->SsaoSamples.size() == static_cast<std::size_t>(lit.AmbientOcclusion.SampleCount));
-	CHECK(submission.Frame->Hdr.Operator == Tension::TonemapOperator::Aces);
-	CHECK(submission.Frame->Hdr.Exposure == doctest::Approx(2.5f));
+	const Tension::RenderScene again = session.BuildRenderScene(error);
+	CHECK(again.Environment.Hdri == lit.Environment.Hdri);
 
 	const std::filesystem::path scenePath = directory / "lit.tscene";
 	CHECK(session.Save(scenePath));
 	Tension::Editor::EditorSession loaded;
 	CHECK(loaded.Load(scenePath));
-	CHECK(loaded.GetScene().GetLighting().Environment == "studio.hdr");
-	CHECK(loaded.GetScene().GetLighting().Exposure == doctest::Approx(2.5f));
+	CHECK(loaded.GetScene().GetSettings().Environment == "studio.hdr");
+	CHECK(loaded.GetScene().GetSettings().Exposure == doctest::Approx(2.5f));
+	CHECK(loaded.GetScene().GetSettings().Tonemap == Tension::ToneMapping::AgX);
+	CHECK_FALSE(loaded.GetScene().GetSettings().Bloom);
 
 	CHECK(session.Undo());
 	CHECK_FALSE(session.GetScene().FindEntity("Cube"));
-	CHECK(session.GetScene().GetLighting().Exposure == doctest::Approx(2.5f));
 	CHECK(session.Undo());
-	CHECK(session.GetScene().GetLighting().Exposure == doctest::Approx(1.0f));
-	CHECK(session.GetScene().GetLighting().Environment == "studio.hdr");
+	CHECK(session.GetScene().GetSettings().Bloom);
+	CHECK(session.GetScene().GetSettings().Exposure == doctest::Approx(2.5f));
 	CHECK(session.Undo());
-	CHECK(session.GetScene().GetLighting().Environment.empty());
+	CHECK(session.GetScene().GetSettings().Exposure == doctest::Approx(1.0f));
+	CHECK(session.GetScene().GetSettings().Environment == "studio.hdr");
+	CHECK(session.Undo());
+	CHECK(session.GetScene().GetSettings().Environment.empty());
 	CHECK_FALSE(session.SetEnvironment("missing.hdr"));
+
+	settings = session.GetScene().GetSettings();
+	settings.Exposure = -1.0f;
+	CHECK_FALSE(session.SetSettings(settings));
 }
 
 TEST_CASE("Editor console records a device error")
 {
 	Tension::Editor::EditorConsole console;
 	console.Push(Tension::LogLevel::Error, "Vulkan device creation failed");
-	REQUIRE(console.Lines().size() == 1);
-	CHECK(console.Lines()[0].find("Vulkan device creation failed") != std::string::npos);
+	REQUIRE(console.Entries().size() == 1);
+	CHECK(console.Entries()[0].Text == "Vulkan device creation failed");
+	CHECK(console.Entries()[0].Level == Tension::LogLevel::Error);
+	CHECK(console.Count(Tension::LogLevel::Error) == 1);
+
+	// A repeated message is counted on one line.
+	console.Push(Tension::LogLevel::Error, "Vulkan device creation failed");
+	REQUIRE(console.Entries().size() == 1);
+	CHECK(console.Entries()[0].Count == 2);
+	CHECK(console.Count(Tension::LogLevel::Error) == 2);
+
+	console.Push(Tension::LogLevel::Warn, "Mesh is missing");
+	CHECK(console.Entries().size() == 2);
 	console.Clear();
-	CHECK(console.Lines().empty());
+	CHECK(console.Entries().empty());
+	CHECK(console.Count(Tension::LogLevel::Error) == 0);
 }
 
 TEST_CASE("Runtime executable has no editor command surface")
 {
-	CHECK(FileContains(TENSION_EDITOR_EXECUTABLE, "pick-gizmo"));
-	CHECK_FALSE(FileContains(TENSION_RUNTIME_EXECUTABLE, "pick-gizmo"));
+	CHECK(FileContains(TENSION_EDITOR_EXECUTABLE, "set-point-light"));
+	CHECK_FALSE(FileContains(TENSION_RUNTIME_EXECUTABLE, "set-point-light"));
 	CHECK_FALSE(FileContains(TENSION_RUNTIME_EXECUTABLE, "create-prefab"));
 }

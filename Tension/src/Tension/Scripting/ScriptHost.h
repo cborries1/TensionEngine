@@ -27,6 +27,8 @@ namespace Tension
 		std::int64_t GetInteger(int index) const;
 		bool GetBoolean(int index) const;
 		std::string GetString(int index) const;
+		// Any argument as text, the way print shows it: numbers, booleans, nil, and tables too.
+		std::string ToText(int index) const;
 
 		void PushNumber(double value);
 		void PushInteger(std::int64_t value);
@@ -52,7 +54,7 @@ namespace Tension
 		void* UserData = nullptr;
 	};
 
-	// Owns one Lua state on the calling thread.
+	// Owns one Lua state on the calling thread. print writes to the engine log.
 	// Callers register natives and load isolated chunks. This type does not know about entities.
 	class ScriptHost
 	{
@@ -74,7 +76,8 @@ namespace Tension
 		bool BindNatives(std::span<const ScriptBinding> bindings);
 
 		// Compiles a chunk in an environment that reads globals and keeps its own assignments.
-		std::optional<std::uint64_t> LoadScript(std::string_view source);
+		// name appears in error messages, for example "player.lua:12: attempt to index a nil value".
+		std::optional<std::uint64_t> LoadScript(std::string_view source, std::string_view name = "script");
 		void ReleaseScript(std::uint64_t script);
 
 		bool HasFunction(std::uint64_t script, std::string_view name);

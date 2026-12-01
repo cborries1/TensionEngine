@@ -28,11 +28,11 @@ Doctest is the framework. `Tests/TestMain.cpp` owns `main`. Other test files inc
 This boundary is part of the engine, not a temporary switch.
 
 - Unit tests construct `Application` with `Headless = true`. They do not call `Window::Create`.
-- `GraphicsDevice::Create` may be called. The test must assert `IsAcquired()` is false unless the change under test actually acquires an NVRHI device on a real Vulkan device.
+- GPU tests (`Tests/Renderer/SceneRendererTests.cpp`) open an offscreen `GraphicsContext`, render, read the image back, and check pixels. When no Vulkan driver exists they print why and run no checks. CI provides Mesa's software Vulkan driver so they run there.
 - Do not open a miniaudio playback device in a unit test.
 - Do not skip a GPU assertion and report the feature as tested. If a change needs a Vulkan device, say the GPU test did not run. A green CPU run does not cover it.
 - `TensionEditor --headless` and `TensionRuntime --headless` must keep exiting without a window. The default headless frame count is 1.
 
 ## When you change a pin
 
-`Tests/Audio/AudioDeviceTests.cpp` locks the miniaudio version. Update that assertion in the same change as `cmake/Dependencies.cmake`. Lua and NVRHI are covered by compiling `ScriptHost` and `VulkanGraphicsDevice` and by the script and device tests.
+`Tests/Audio/AudioDeviceTests.cpp` locks the miniaudio version. Update that assertion in the same change as `cmake/Dependencies.cmake`. Lua, NVRHI, and Dear ImGui are covered by the script, GPU, and editor interface tests.

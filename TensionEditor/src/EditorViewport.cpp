@@ -13,10 +13,8 @@ namespace Tension::Editor
 	namespace
 	{
 
-		float PickRadius(float axisLength)
-		{
-			return axisLength * (MeshGizmo::DefaultPickRadius / MeshGizmo::DefaultAxisLength);
-		}
+		constexpr float kOrbitRadiansPerPixel = 0.006f;
+		constexpr float kMarkerRadius = 0.35f;
 
 		bool RayBounds(Vector3 origin, Vector3 direction, const Bounds& bounds, float& distance)
 		{
@@ -25,22 +23,18 @@ namespace Tension::Editor
 
 			float tMin = 0.0f;
 			float tMax = std::numeric_limits<float>::max();
-			const float originAxis[3] = {origin.x, origin.y, origin.z};
-			const float directionAxis[3] = {direction.x, direction.y, direction.z};
-			const float minimum[3] = {bounds.Min.x, bounds.Min.y, bounds.Min.z};
-			const float maximum[3] = {bounds.Max.x, bounds.Max.y, bounds.Max.z};
 			for (int axis = 0; axis < 3; ++axis)
 			{
-				if (std::abs(directionAxis[axis]) < 1.0e-8f)
+				if (std::abs(direction[axis]) < 1.0e-8f)
 				{
-					if (originAxis[axis] < minimum[axis] || originAxis[axis] > maximum[axis])
+					if (origin[axis] < bounds.Min[axis] || origin[axis] > bounds.Max[axis])
 						return false;
 					continue;
 				}
 
-				const float inverse = 1.0f / directionAxis[axis];
-				float enter = (minimum[axis] - originAxis[axis]) * inverse;
-				float exit = (maximum[axis] - originAxis[axis]) * inverse;
+				const float inverse = 1.0f / direction[axis];
+				float enter = (bounds.Min[axis] - origin[axis]) * inverse;
+				float exit = (bounds.Max[axis] - origin[axis]) * inverse;
 				if (enter > exit)
 					std::swap(enter, exit);
 				tMin = std::max(tMin, enter);
@@ -53,52 +47,70 @@ namespace Tension::Editor
 			return true;
 		}
 
-		Bounds PlaceholderBounds(const TransformComponent& transform)
+		// Möller-Trumbore. Both faces count, so the back of a plane can still be clicked.
+		bool RayTriangle(Vector3 origin, Vector3 direction, Vector3 a, Vector3 b, Vector3 c, float& distance)
 		{
-			Bounds bounds;
-			const Mat4 matrix = transform.GetMatrix();
-			const float extent = 0.25f;
-			const float signs[2] = {-1.0f, 1.0f};
-			for (const float x : signs)
-			{
-				for (const float y : signs)
-				{
-					for (const float z : signs)
-					{
-						const Vector4 corner = matrix * Vector4(x * extent, y * extent, z * extent, 1.0f);
-						bounds.Expand(Vector3(corner));
-					}
-				}
-			}
-			return bounds;
+			const Vector3 edge1 = b - a;
+			const Vector3 edge2 = c - a;
+			const Vector3 p = glm::cross(direction, edge2);
+			const float determinant = glm::dot(edge1, p);
+			if (std::abs(determinant) < 1.0e-12f)
+				return false;
+
+			const float inverse = 1.0f / determinant;
+			const Vector3 t = origin - a;
+			const float u = glm::dot(t, p) * inverse;
+			if (u < 0.0f || u > 1.0f)
+				return false;
+			const Vector3 q = glm::cross(t, edge1);
+			const float v = glm::dot(direction, q) * inverse;
+			if (v < 0.0f || u + v > 1.0f)
+				return false;
+			const float hit = glm::dot(edge2, q) * inverse;
+			if (hit <= 0.0f)
+				return false;
+			distance = hit;
+			return true;
 		}
 
-		bool NearlyEqual(Vector3 left, Vector3 right)
+		bool RaySphere(Vector3 origin, Vector3 direction, Vector3 center, float radius, float& distance)
 		{
-			return glm::length(left - right) <= 1.0e-5f;
+			const Vector3 offset = origin - center;
+			const float b = glm::dot(offset, direction);
+			const float c = glm::dot(offset, offset) - radius * radius;
+			const float discriminant = b * b - c;
+			if (discriminant < 0.0f)
+				return false;
+			const float hit = -b - std::sqrt(discriminant);
+			if (hit < 0.0f)
+				return false;
+			distance = hit;
+			return true;
+		}
+
+		Bounds MarkerBounds(Vector3 position)
+		{
+			Bounds bounds;
+			bounds.Expand(position - Vector3(kMarkerRadius));
+			bounds.Expand(position + Vector3(kMarkerRadius));
+			return bounds;
 		}
 
 	} // namespace
 
 	EditorViewport::EditorViewport()
 	{
-		m_Pivot = Vector3(0.0f);
-		const Vector3 position(0.0f, 2.0f, 6.0f);
-		const Vector3 offset = position - m_Pivot;
-		m_Distance = std::max(glm::length(offset), 0.2f);
-		m_Pitch = std::asin(std::clamp(offset.y / m_Distance, -1.0f, 1.0f));
-		m_Yaw = std::atan2(offset.z, offset.x);
-		m_Camera.SetPerspective(Pi * 0.5f, static_cast<float>(m_Width) / static_cast<float>(m_Height), 0.1f, 100.0f);
-		UpdateCamera();
+		m_Camera.SetPerspective(Pi / 3.0f, static_cast<float>(m_Width) / static_cast<float>(m_Height), 0.05f, 1000.0f);
+		LookFrom(Vector3(6.0f, 4.5f, 8.0f), Vector3(0.0f, 0.5f, 0.0f));
 	}
 
 	void EditorViewport::UpdateCamera()
 	{
-		m_Pitch = std::clamp(m_Pitch, -1.5f, 1.5f);
-		m_Distance = std::clamp(m_Distance, 0.2f, 500.0f);
+		m_Pitch = std::clamp(m_Pitch, -1.55f, 1.55f);
+		m_Distance = std::clamp(m_Distance, 0.05f, 2000.0f);
 		const float cosPitch = std::cos(m_Pitch);
-		const Vector3 offset(m_Distance * cosPitch * std::cos(m_Yaw), m_Distance * std::sin(m_Pitch),
-							 m_Distance * cosPitch * std::sin(m_Yaw));
+		const Vector3 offset(m_Distance * cosPitch * std::sin(m_Yaw), m_Distance * std::sin(m_Pitch),
+							 m_Distance * cosPitch * std::cos(m_Yaw));
 		m_Camera.LookAt(m_Pivot + offset, m_Pivot, Vector3(0.0f, 1.0f, 0.0f));
 	}
 
@@ -121,8 +133,6 @@ namespace Tension::Editor
 	void EditorViewport::SetPlayCamera(const Camera& camera)
 	{
 		m_PlayCamera = camera;
-		if (m_Drag == ViewportDrag::Orbit || m_Drag == ViewportDrag::Pan)
-			m_Drag = ViewportDrag::None;
 	}
 
 	void EditorViewport::ClearPlayCamera()
@@ -130,11 +140,71 @@ namespace Tension::Editor
 		m_PlayCamera.reset();
 	}
 
-	void EditorViewport::SetTool(ViewportTool tool)
+	void EditorViewport::Orbit(float deltaX, float deltaY)
 	{
-		m_Tool = tool;
-		if (m_Drag == ViewportDrag::Translate || m_Drag == ViewportDrag::Rotate || m_Drag == ViewportDrag::Scale)
-			m_Drag = ViewportDrag::None;
+		m_Yaw -= deltaX * kOrbitRadiansPerPixel;
+		m_Pitch += deltaY * kOrbitRadiansPerPixel;
+		UpdateCamera();
+	}
+
+	void EditorViewport::Pan(float deltaX, float deltaY)
+	{
+		// One pixel moves the pivot by the world size of a pixel at the pivot's depth.
+		const float worldPerPixel =
+			2.0f * m_Distance * std::tan(m_Camera.FovY() * 0.5f) / static_cast<float>(std::max(m_Height, 1u));
+		const Mat4 inverseView = glm::inverse(m_Camera.View());
+		const Vector3 right(inverseView[0]);
+		const Vector3 up(inverseView[1]);
+		m_Pivot += (-right * deltaX + up * deltaY) * worldPerPixel;
+		UpdateCamera();
+	}
+
+	void EditorViewport::Zoom(float steps)
+	{
+		m_Distance *= std::pow(0.85f, steps);
+		UpdateCamera();
+	}
+
+	void EditorViewport::Look(float deltaX, float deltaY)
+	{
+		const Vector3 eye = m_Camera.Position();
+		m_Yaw -= deltaX * kOrbitRadiansPerPixel;
+		m_Pitch += deltaY * kOrbitRadiansPerPixel;
+		m_Pitch = std::clamp(m_Pitch, -1.55f, 1.55f);
+		const float cosPitch = std::cos(m_Pitch);
+		const Vector3 offset(m_Distance * cosPitch * std::sin(m_Yaw), m_Distance * std::sin(m_Pitch),
+							 m_Distance * cosPitch * std::cos(m_Yaw));
+		m_Pivot = eye - offset;
+		UpdateCamera();
+	}
+
+	void EditorViewport::Fly(Vector3 direction, float seconds, bool fast)
+	{
+		if (glm::length(direction) < 1.0e-6f)
+			return;
+
+		const Mat4 inverseView = glm::inverse(m_Camera.View());
+		const Vector3 right(inverseView[0]);
+		const Vector3 forward = -Vector3(inverseView[2]);
+		const Vector3 move =
+			glm::normalize(right * direction.x + Vector3(0.0f, 1.0f, 0.0f) * direction.y + forward * direction.z);
+		m_Pivot += move * m_FlySpeed * (fast ? 3.0f : 1.0f) * seconds;
+		UpdateCamera();
+	}
+
+	void EditorViewport::SetFlySpeed(float speed)
+	{
+		m_FlySpeed = std::clamp(speed, 0.1f, 500.0f);
+	}
+
+	void EditorViewport::LookFrom(Vector3 eye, Vector3 target)
+	{
+		const Vector3 offset = eye - target;
+		m_Distance = std::max(glm::length(offset), 0.05f);
+		m_Pivot = target;
+		m_Pitch = std::asin(std::clamp(offset.y / m_Distance, -1.0f, 1.0f));
+		m_Yaw = std::atan2(offset.x, offset.z);
+		UpdateCamera();
 	}
 
 	void EditorViewport::Select(Entity entity)
@@ -147,311 +217,133 @@ namespace Tension::Editor
 		m_Selection = {};
 	}
 
+	const Mesh* EditorViewport::MeshFor(const Scene& scene, MeshLibrary& meshes, Entity entity) const
+	{
+		if (const PrimitiveComponent* primitive = scene.TryGetComponent<PrimitiveComponent>(entity))
+			return meshes.Shape(*primitive);
+		if (const MeshComponent* component = scene.TryGetComponent<MeshComponent>(entity))
+		{
+			const std::filesystem::path path = ResolveSceneAsset(component->AssetPath, m_AssetRoot);
+			if (path.empty())
+				return nullptr;
+			std::string error;
+			return meshes.Load(path, error);
+		}
+		return nullptr;
+	}
+
 	Bounds EditorViewport::WorldBounds(const Scene& scene, MeshLibrary& meshes, Entity entity) const
 	{
+		Bounds bounds;
 		if (!scene.IsAlive(entity))
-			return {};
+			return bounds;
 
-		const TransformComponent* transform = scene.TryGetComponent<TransformComponent>(entity);
-		if (transform == nullptr)
-			return {};
-
-		const MaterialComponent* material = scene.TryGetComponent<MaterialComponent>(entity);
-		const PrimitiveComponent* primitive = scene.TryGetComponent<PrimitiveComponent>(entity);
-		const MeshComponent* meshComponent = scene.TryGetComponent<MeshComponent>(entity);
-		if (primitive != nullptr && (meshComponent == nullptr || meshComponent->AssetPath.empty()))
+		std::vector<Entity> pending{entity};
+		while (!pending.empty())
 		{
-			const Mesh* geometry = meshes.Shape(*primitive, material);
-			if (geometry != nullptr)
-				return geometry->ComputeBounds(transform->GetMatrix());
-		}
+			const Entity current = pending.back();
+			pending.pop_back();
+			for (const Entity child : scene.GetChildren(current))
+				pending.push_back(child);
 
-		if (meshComponent != nullptr && !meshComponent->AssetPath.empty())
-		{
-			const std::filesystem::path resolved = Resolve(meshComponent->AssetPath);
-			if (!resolved.empty())
-			{
-				std::string importError;
-				const Mesh* geometry = material != nullptr ? meshes.LoadWithMaterial(resolved, *material, importError)
-														   : meshes.Load(resolved, importError);
-				if (geometry != nullptr)
-					return geometry->ComputeBounds(transform->GetMatrix());
-			}
+			const TransformComponent* transform = scene.TryGetComponent<TransformComponent>(current);
+			if (transform == nullptr)
+				continue;
+			if (const Mesh* mesh = MeshFor(scene, meshes, current))
+				bounds.Expand(mesh->ComputeBounds(transform->GetMatrix()));
+			else
+				bounds.Expand(MarkerBounds(transform->Translation));
 		}
-
-		return PlaceholderBounds(*transform);
+		return bounds;
 	}
 
 	void EditorViewport::FrameSelection(const Scene& scene, MeshLibrary& meshes)
 	{
-		if (!scene.IsAlive(m_Selection))
+		const Bounds bounds = WorldBounds(scene, meshes, m_Selection);
+		if (!bounds.Valid)
 			return;
 
-		const Bounds bounds = WorldBounds(scene, meshes, m_Selection);
-		const Vector3 center = bounds.Valid ? (bounds.Min + bounds.Max) * 0.5f : scene.GetTranslation(m_Selection);
-		const float radius = bounds.Valid ? glm::length(bounds.Max - bounds.Min) * 0.5f : 0.5f;
-		m_Pivot = center;
-		m_Distance = std::clamp(std::max(radius * 3.5f, 1.0f), 0.2f, 500.0f);
+		const float radius = std::max(glm::length(bounds.Size()) * 0.5f, 0.25f);
+		m_Pivot = bounds.Center();
+		m_Distance = radius / std::sin(m_Camera.FovY() * 0.5f) * 1.2f;
 		UpdateCamera();
 	}
 
-	float EditorViewport::GizmoLength(const Scene& scene) const
+	ViewportRay EditorViewport::RayAt(float x, float y) const
 	{
-		const Vector3 position = scene.IsAlive(m_Selection) ? scene.GetTranslation(m_Selection) : m_Pivot;
-		const float distance = glm::length(m_Camera.Position() - position);
-		return std::max(0.25f, distance * 0.18f);
-	}
-
-	GizmoRay EditorViewport::PointerRay(float x, float y) const
-	{
-		GizmoRay ray;
-		Vector3 origin;
-		Vector3 direction(0.0f, 0.0f, -1.0f);
-		const Camera& camera = GetViewCamera();
-		if (!camera.ScreenPointToRay(x, y, static_cast<float>(m_Width), static_cast<float>(m_Height), origin,
-									 direction))
-		{
-			ray.Origin = camera.Position();
-			ray.Direction = SafeNormalize(m_Pivot - camera.Position(), direction);
-			return ray;
-		}
-
-		ray.Origin = origin;
-		ray.Direction = direction;
+		ViewportRay ray;
+		GetViewCamera().ScreenPointToRay(x, y, static_cast<float>(m_Width), static_cast<float>(m_Height), ray.Origin,
+										 ray.Direction);
 		return ray;
 	}
 
-	std::filesystem::path EditorViewport::Resolve(const std::filesystem::path& path) const
+	std::optional<Entity> EditorViewport::Pick(const Scene& scene, MeshLibrary& meshes, const ViewportRay& ray) const
 	{
-		std::error_code error;
-		if (path.is_absolute())
-			return std::filesystem::exists(path, error) ? path : std::filesystem::path{};
+		std::optional<Entity> nearest;
+		float nearestDistance = std::numeric_limits<float>::max();
 
-		if (!m_AssetRoot.empty())
-		{
-			const std::filesystem::path rooted = m_AssetRoot / path;
-			if (std::filesystem::exists(rooted, error))
-				return rooted;
-		}
-
-		if (std::filesystem::exists(path, error))
-			return path;
-		return {};
-	}
-
-	std::optional<Entity> EditorViewport::PickEntity(const Scene& scene, MeshLibrary& meshes, const GizmoRay& ray) const
-	{
-		const Vector3 direction = SafeNormalize(ray.Direction, Vector3(0.0f, 0.0f, -1.0f));
-		std::optional<Entity> best;
-		float bestDistance = std::numeric_limits<float>::max();
 		for (const Entity entity : scene.GetEntities())
 		{
 			if (scene.IsPrefab(entity))
 				continue;
-
-			const Bounds bounds = WorldBounds(scene, meshes, entity);
-			float distance = 0.0f;
-			if (!RayBounds(ray.Origin, direction, bounds, distance) || distance >= bestDistance)
+			const TransformComponent* transform = scene.TryGetComponent<TransformComponent>(entity);
+			if (transform == nullptr)
 				continue;
 
-			bestDistance = distance;
-			best = entity;
-		}
-
-		return best;
-	}
-
-	std::optional<GizmoHit> EditorViewport::PickTranslate(const Scene& scene, const GizmoRay& ray) const
-	{
-		if (!scene.IsAlive(m_Selection))
-			return std::nullopt;
-
-		const float length = GizmoLength(scene);
-		return MeshGizmo::PickTranslate(scene.GetTranslation(m_Selection), ray, length, PickRadius(length));
-	}
-
-	bool EditorViewport::Translate(Scene& scene, const GizmoRay& start, const GizmoRay& current, std::string& error)
-	{
-		if (!scene.IsAlive(m_Selection))
-		{
-			error = "No entity is selected";
-			return false;
-		}
-
-		const std::optional<GizmoHit> hit = PickTranslate(scene, start);
-		if (!hit.has_value())
-		{
-			error = "Translate gizmo was missed";
-			return false;
-		}
-
-		const Vector3 position = scene.GetTranslation(m_Selection);
-		scene.MoveWithChildren(m_Selection, MeshGizmo::Translate(position, hit->Axis, start, current));
-		return true;
-	}
-
-	bool EditorViewport::BeginGizmoDrag(const Scene& scene, const GizmoRay& ray)
-	{
-		const float length = GizmoLength(scene);
-		const float radius = PickRadius(length);
-		const Vector3 position = scene.GetTranslation(m_Selection);
-		std::optional<GizmoHit> hit;
-		if (m_Tool == ViewportTool::Rotate)
-			hit = MeshGizmo::PickRotate(position, ray, length, radius);
-		else if (m_Tool == ViewportTool::Scale)
-			hit = MeshGizmo::PickScale(position, ray, length, radius);
-		else
-			hit = MeshGizmo::PickTranslate(position, ray, length, radius);
-		if (!hit.has_value())
-			return false;
-
-		m_Drag = m_Tool == ViewportTool::Rotate	 ? ViewportDrag::Rotate
-				 : m_Tool == ViewportTool::Scale ? ViewportDrag::Scale
-												 : ViewportDrag::Translate;
-		m_GrabAxis = hit->Axis;
-		m_GrabRay = ray;
-		m_GrabTranslation = position;
-		const TransformComponent* transform = scene.TryGetComponent<TransformComponent>(m_Selection);
-		m_GrabRotation = transform != nullptr ? transform->Rotation : Quaternion(1.0f, 0.0f, 0.0f, 0.0f);
-		m_GrabScale = scene.GetScale(m_Selection);
-		return true;
-	}
-
-	bool EditorViewport::ApplyGizmoDrag(Scene& scene, const GizmoRay& ray)
-	{
-		if (m_Drag == ViewportDrag::Rotate)
-		{
-			const Quaternion rotation =
-				MeshGizmo::Rotate(m_GrabRotation, m_GrabAxis, m_GrabTranslation, m_GrabRay, ray);
-			scene.RotateWithChildren(m_Selection, rotation);
-			const TransformComponent* transform = scene.TryGetComponent<TransformComponent>(m_Selection);
-			const Quaternion written = transform != nullptr ? transform->Rotation : rotation;
-			return std::abs(glm::dot(written, m_GrabRotation)) < 0.999999f;
-		}
-
-		if (m_Drag == ViewportDrag::Scale)
-		{
-			const Vector3 scale =
-				MeshGizmo::Scale(m_GrabScale, m_GrabRotation, m_GrabAxis, m_GrabTranslation, m_GrabRay, ray);
-			scene.ScaleWithChildren(m_Selection, scale);
-			return !NearlyEqual(scale, m_GrabScale);
-		}
-
-		const Vector3 moved = MeshGizmo::Translate(m_GrabTranslation, m_GrabAxis, m_GrabRay, ray);
-		scene.MoveWithChildren(m_Selection, moved);
-		return !NearlyEqual(moved, m_GrabTranslation);
-	}
-
-	bool EditorViewport::OrbitTo(float x, float y)
-	{
-		const float deltaX = x - m_LastPointerX;
-		const float deltaY = y - m_LastPointerY;
-		m_LastPointerX = x;
-		m_LastPointerY = y;
-		if (deltaX == 0.0f && deltaY == 0.0f)
-			return false;
-
-		m_Yaw -= deltaX * 0.01f;
-		m_Pitch += deltaY * 0.01f;
-		UpdateCamera();
-		return true;
-	}
-
-	bool EditorViewport::PanTo(float x, float y)
-	{
-		const float deltaX = x - m_LastPointerX;
-		const float deltaY = y - m_LastPointerY;
-		m_LastPointerX = x;
-		m_LastPointerY = y;
-		if (deltaX == 0.0f && deltaY == 0.0f)
-			return false;
-
-		const Vector3 forward = SafeNormalize(m_Pivot - m_Camera.Position(), Vector3(0.0f, 0.0f, -1.0f));
-		const Vector3 right = SafeNormalize(glm::cross(forward, Vector3(0.0f, 1.0f, 0.0f)), Vector3(1.0f, 0.0f, 0.0f));
-		const Vector3 up = SafeNormalize(glm::cross(right, forward), Vector3(0.0f, 1.0f, 0.0f));
-		const float scale = m_Distance * 0.002f;
-		m_Pivot += right * (-deltaX * scale) + up * (deltaY * scale);
-		UpdateCamera();
-		return true;
-	}
-
-	ViewportAction EditorViewport::ApplyPointer(Scene& scene, MeshLibrary& meshes, const ViewportPointer& pointer,
-												bool allowEdit)
-	{
-		ViewportAction action;
-		if (m_Width == 0 || m_Height == 0)
-			return action;
-
-		const bool playView = m_PlayCamera.has_value();
-		if (!playView && std::isfinite(pointer.Scroll) && pointer.Scroll != 0.0f)
-		{
-			m_Distance *= std::exp(-pointer.Scroll * 0.15f);
-			UpdateCamera();
-			action.CameraMoved = true;
-		}
-
-		const bool transformDrag =
-			m_Drag == ViewportDrag::Translate || m_Drag == ViewportDrag::Rotate || m_Drag == ViewportDrag::Scale;
-		if (!playView && pointer.RightPressed && !transformDrag)
-		{
-			m_Drag = ViewportDrag::Orbit;
-			m_LastPointerX = pointer.X;
-			m_LastPointerY = pointer.Y;
-		}
-		if (!playView && pointer.MiddlePressed && !transformDrag)
-		{
-			m_Drag = ViewportDrag::Pan;
-			m_LastPointerX = pointer.X;
-			m_LastPointerY = pointer.Y;
-		}
-		if (pointer.LeftPressed)
-		{
-			const GizmoRay ray = PointerRay(pointer.X, pointer.Y);
-			const bool grabbed = allowEdit && scene.IsAlive(m_Selection) && BeginGizmoDrag(scene, ray);
-			if (!grabbed)
+			const Mesh* mesh = MeshFor(scene, meshes, entity);
+			if (mesh == nullptr)
 			{
-				if (transformDrag)
-					m_Drag = ViewportDrag::None;
-				const std::optional<Entity> picked = PickEntity(scene, meshes, ray);
-				if (picked.has_value())
+				float distance = 0.0f;
+				if (RaySphere(ray.Origin, ray.Direction, transform->Translation, kMarkerRadius, distance) &&
+					distance < nearestDistance)
 				{
-					if (*picked != m_Selection)
-					{
-						m_Selection = *picked;
-						action.SelectionChanged = true;
-					}
+					nearestDistance = distance;
+					nearest = entity;
 				}
-				else if (m_Selection.IsValid())
+				continue;
+			}
+
+			const Mat4 entityMatrix = transform->GetMatrix();
+			for (const MeshPrimitive& primitive : mesh->Primitives)
+			{
+				const Mat4 toWorld = entityMatrix * primitive.LocalToWorld;
+				const Mat4 toLocal = glm::inverse(toWorld);
+				const Vector3 origin = Vector3(toLocal * Vector4(ray.Origin, 1.0f));
+				const Vector3 direction = Vector3(toLocal * Vector4(ray.Direction, 0.0f));
+
+				Bounds local;
+				for (const MeshVertex& vertex : primitive.Vertices)
+					local.Expand(vertex.Position);
+				float boxDistance = 0.0f;
+				if (!RayBounds(origin, direction, local, boxDistance))
+					continue;
+
+				for (std::size_t index = 0; index + 2 < primitive.Indices.size(); index += 3)
 				{
-					m_Selection = {};
-					action.SelectionChanged = true;
+					const std::uint32_t i0 = primitive.Indices[index];
+					const std::uint32_t i1 = primitive.Indices[index + 1];
+					const std::uint32_t i2 = primitive.Indices[index + 2];
+					if (i0 >= primitive.Vertices.size() || i1 >= primitive.Vertices.size() ||
+						i2 >= primitive.Vertices.size())
+						continue;
+
+					float hit = 0.0f;
+					if (!RayTriangle(origin, direction, primitive.Vertices[i0].Position,
+									 primitive.Vertices[i1].Position, primitive.Vertices[i2].Position, hit))
+						continue;
+
+					// The local hit parameter is not a world distance under scale. Measure in world space.
+					const Vector3 localPoint = origin + direction * hit;
+					const float distance = glm::length(Vector3(toWorld * Vector4(localPoint, 1.0f)) - ray.Origin);
+					if (distance < nearestDistance)
+					{
+						nearestDistance = distance;
+						nearest = entity;
+					}
 				}
 			}
 		}
-
-		if (!playView && m_Drag == ViewportDrag::Orbit && pointer.RightDown)
-			action.CameraMoved = OrbitTo(pointer.X, pointer.Y) || action.CameraMoved;
-		else if (!playView && m_Drag == ViewportDrag::Pan && pointer.MiddleDown)
-			action.CameraMoved = PanTo(pointer.X, pointer.Y) || action.CameraMoved;
-		else if (allowEdit && pointer.LeftDown && scene.IsAlive(m_Selection) &&
-				 (m_Drag == ViewportDrag::Translate || m_Drag == ViewportDrag::Rotate || m_Drag == ViewportDrag::Scale))
-			action.TransformChanged = ApplyGizmoDrag(scene, PointerRay(pointer.X, pointer.Y));
-
-		if (!pointer.LeftDown &&
-			(m_Drag == ViewportDrag::Translate || m_Drag == ViewportDrag::Rotate || m_Drag == ViewportDrag::Scale))
-			m_Drag = ViewportDrag::None;
-		if (!pointer.RightDown && m_Drag == ViewportDrag::Orbit)
-			m_Drag = ViewportDrag::None;
-		if (!pointer.MiddleDown && m_Drag == ViewportDrag::Pan)
-			m_Drag = ViewportDrag::None;
-
-		return action;
-	}
-
-	RenderWorld EditorViewport::BuildRenderWorld(const Scene& scene, MeshLibrary& meshes,
-												 EnvironmentLibrary& environments, std::string& error) const
-	{
-		return BuildSceneFrame(scene, meshes, environments, GetViewCamera(), m_Width, m_Height, m_AssetRoot, error);
+		return nearest;
 	}
 
 } // namespace Tension::Editor

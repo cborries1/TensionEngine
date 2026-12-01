@@ -145,34 +145,64 @@ namespace Tension
 	{
 		static constexpr std::string_view TypeName = "Camera";
 
-		float FieldOfView = Pi * 0.5f;
+		float FieldOfView = Pi / 3.0f;
 		float NearPlane = 0.1f;
-		float FarPlane = 100.0f;
+		float FarPlane = 500.0f;
 		bool Primary = true;
 	};
 
-	// A directional light aimed along the entity's local -Z.
-	// Color is linear RGB. Intensity scales that color.
+	// The sun: a directional light aimed along the entity's local -Z.
+	// Color is linear RGB. Intensity scales that color; 3 is bright daylight.
+	// The first directional light in the scene is the sun. Only one is used.
 	struct DirectionalLightComponent
 	{
 		static constexpr std::string_view TypeName = "DirectionalLight";
 
-		Vector3 Color{1.0f, 1.0f, 1.0f};
-		float Intensity = 1.0f;
+		Vector3 Color{1.0f, 0.96f, 0.9f};
+		float Intensity = 3.0f;
+		bool CastShadows = true;
 	};
 
-	// Metallic-roughness factors authored on an entity.
-	// At draw time they replace the factors on every material of the entity's mesh.
-	// Texture bindings, alpha mode, and the normal scale stay on the imported mesh.
+	// Light from the entity's position in every direction. Range is the distance where it fades to zero.
+	struct PointLightComponent
+	{
+		static constexpr std::string_view TypeName = "PointLight";
+
+		Vector3 Color{1.0f, 1.0f, 1.0f};
+		float Intensity = 10.0f;
+		float Range = 10.0f;
+	};
+
+	// A cone of light from the entity's position along its local -Z. Angles are half-angles in radians.
+	struct SpotLightComponent
+	{
+		static constexpr std::string_view TypeName = "SpotLight";
+
+		Vector3 Color{1.0f, 1.0f, 1.0f};
+		float Intensity = 20.0f;
+		float Range = 15.0f;
+		float InnerAngle = 0.35f;
+		float OuterAngle = 0.55f;
+	};
+
+	// Surface values authored on an entity. At draw time they replace the factors on every material of
+	// the entity's mesh. BaseColorTexture, when set, is a PNG or JPEG path that replaces the base color
+	// texture. Normal maps, alpha cutoff, and the other textures stay on the imported mesh.
+	// A BaseColorFactor alpha below 1 draws the surface as transparent.
 	struct MaterialComponent
 	{
 		static constexpr std::string_view TypeName = "Material";
 
 		std::string Name;
 		Vector4 BaseColorFactor{1.0f, 1.0f, 1.0f, 1.0f};
-		float MetallicFactor = 1.0f;
-		float RoughnessFactor = 1.0f;
+		float MetallicFactor = 0.0f;
+		float RoughnessFactor = 0.5f;
+		// Linear RGB. Values above 1 glow and bloom.
 		Vector3 EmissiveFactor{0.0f, 0.0f, 0.0f};
+		std::string BaseColorTexture;
+		float UvScale = 1.0f;
+		// Ignores lighting and draws BaseColor plus emissive.
+		bool Unlit = false;
 	};
 
 } // namespace Tension

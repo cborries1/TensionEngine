@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstdint>
+#include <vector>
 
 namespace Tension
 {
@@ -18,6 +19,9 @@ namespace Tension
 	// The pointer that is set must be released with StbFree.
 	StbDecoded StbDecodeImage(const std::uint8_t* data, int size);
 	void StbFree(void* memory);
+
+	// Encodes tightly packed RGBA8 rows as PNG. Returns false when encoding fails.
+	bool StbEncodePng(const std::uint8_t* rgba, int width, int height, std::vector<std::uint8_t>& output);
 	const char* StbFailureReason();
 
 } // namespace Tension

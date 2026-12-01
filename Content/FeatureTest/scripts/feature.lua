@@ -89,6 +89,48 @@ function OnCreate()
 		Tension.SetGravity(0, -5, 0)
 	end
 
+	-- Input reads as released when the host gives the scene no input (headless).
+	if not Tension.IsKeyDown("Space") and not Tension.IsKeyPressed("A") and not Tension.IsKeyReleased("Escape")
+		and not Tension.IsMouseDown("Left") and not Tension.IsMousePressed(1) and not Tension.IsMouseReleased("Middle") then
+		Tension.CreateEntity("SawInput")
+	end
+	local mx, my = Tension.GetMousePosition()
+	local dx, dy = Tension.GetMouseDelta()
+	MarkRead("MouseRead", mx, my, Tension.GetScroll() + dx + dy)
+
+	local width, height = Tension.GetScreenSize()
+	MarkRead("ScreenRead", width, height, Tension.GetTime())
+	Tension.Log("feature", "log", 1, true)
+	print("feature print", 2)
+	Tension.DrawText("Score 10", 20, 30, 28, 1, 1, 1, 1, 0.5)
+	Tension.DrawRect(10, 10, 100, 20, 0, 0, 0, 0.5)
+	Tension.PlaySound("missing.wav", 0.5, false)
+
+	local facing = Tension.CreateEntity("Facing")
+	Tension.SetRotation(facing, 0, math.pi / 2, 0)
+	local fx, fy, fz = Tension.GetForward(facing)
+	MarkRead("ForwardRead", fx, fy, fz)
+	local rx, ry, rz = Tension.GetRight(facing)
+	MarkRead("RightRead", rx, ry, rz)
+	local ux, uy, uz = Tension.GetUp(facing)
+	MarkRead("UpRead", ux, uy, uz)
+	Tension.SetPosition(facing, 0, 0, 0)
+	Tension.LookAt(facing, 0, 0, -10)
+	local lx, ly, lz = Tension.GetForward(facing)
+	MarkRead("LookRead", lx, ly, lz)
+
+	local painted = Tension.CreateEntity("Painted")
+	Tension.SetColor(painted, 0.2, 0.4, 0.6, 0.8)
+	Tension.SetEmissive(painted, 1, 2, 3)
+	Tension.SetMaterial(painted, 0.7, 0.3)
+	local cr, cg, cb, ca = Tension.GetColor(painted)
+	MarkRead("ColorRead", cr, cg, cb + ca)
+
+	local lamp = Tension.FindEntity("Lamp")
+	if lamp ~= nil then
+		Tension.SetLightColor(lamp, 0.1, 0.9, 0.2)
+		Tension.SetLightIntensity(lamp, 7)
+	end
 end
 
 function OnUpdate(dt)
